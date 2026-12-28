@@ -21,7 +21,7 @@ jobs:
           android {
               namespace 'com.ibrah.circle'
               compileSdk 34
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 1; versionName '1.0' }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 4; versionName '2.2' }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -59,6 +59,7 @@ jobs:
                   web = new WebView(this);
                   web.getSettings().setJavaScriptEnabled(true);
                   web.getSettings().setAllowUniversalAccessFromFileURLs(true);
+                  web.getSettings().setDomStorageEnabled(true);
                   web.addJavascriptInterface(this, "App");
                   web.setWebChromeClient(new WebChromeClient());
                   setContentView(web);
@@ -75,6 +76,7 @@ jobs:
                       catch (Exception e) { Toast.makeText(this, "VLC ইনস্টল করুন", Toast.LENGTH_LONG).show(); }
                   });
               }
+              @JavascriptInterface public void quit() { finish(); }
               @Override public void onBackPressed() {
                   web.evaluateJavascript("back()", r -> { if (!"true".equals(r)) finish(); });
               }
@@ -87,26 +89,33 @@ jobs:
           button,input{font-size:16px;color:#eee;background:#1a2233;border:3px solid transparent;border-radius:10px;padding:10px}
           :focus{border-color:#0df!important;outline:0}
           input{width:100%;box-sizing:border-box}
-          #cats{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
+          #top,#cats{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
           #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
           #list img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
           #list .row{grid-column:1/-1;text-align:left}
           h3{grid-column:1/-1;margin:10px 0 0}
           </style>
-          <input id="q" placeholder="সার্চ করে Enter চাপুন"><div id="cats"></div><div id="list"></div>
+          <script>
+          function wv(){var m=navigator.userAgent.match(/Chrome\/(\d+)/);return 'WebView '+(m?m[1]:'?')}
+          function say(t){var p=document.createElement('p');p.style.color='#fb0';p.textContent=t+' ('+wv()+')';document.body.appendChild(p)}
+          window.onerror=function(m,f,l){say('সমস্যা: '+m+' line '+l)};
+          window.onunhandledrejection=function(e){say('সমস্যা: '+e.reason)};
+          if(!Element.prototype.append)Element.prototype.append=function(){for(var i=0;i<arguments.length;i++){var n=arguments[i];this.appendChild(typeof n=='string'?document.createTextNode(n):n)}};
+          if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);this.append.apply(this,arguments)};
+          </script>
+          <div id="top"></div><input id="q" placeholder="সার্চ করে Enter চাপুন"><div id="cats"></div><div id="list"></div>
           <script>
           const API='http://new.circleftp.net:5000';
           const $=id=>document.getElementById(id);
-          let saved=null;
+          let stack=[],server='circle';
           function el(tag,text,cls,click){const e=document.createElement(tag);e.textContent=text||'';if(cls)e.className=cls;if(click)e.onclick=click;return e}
-          async function get(path){const r=await fetch(API+path);if(!r.ok)throw 0;return r.json()}
-          function fail(){$('list').replaceChildren(el('h3','লোড হয়নি। নেট দেখে আবার চেষ্টা করুন।'))}
+          async function get(path){const r=await fetch(API+path);if(!r.ok)throw new Error('HTTP '+r.status);return r.json()}
+          function fail(e){$('list').replaceChildren(el('h3','লোড হয়নি। নেট দেখে আবার চেষ্টা করুন। কারণ: '+(e&&e.message||e)+' ('+wv()+')'))}
           function card(p){
-            const b=el('button','','',()=>open_(p.id,b));
+            const b=el('button','','',()=>open_(p.id));
             const i=el('img');i.src=API+'/uploads/'+p.imageSm;
             b.append(i,el('div',p.title));return b}
           async function show(query,page){
-            saved=null;
             if(page==1)$('list').replaceChildren(el('h3','লোড হচ্ছে...'));
             try{
               const d=await get('/api/posts?'+query+'&order=desc&page='+page+'&limit=30');
@@ -115,29 +124,102 @@ jobs:
               $('list').append(...items);
               if(d.posts.length>=30){const m=el('button','আরও দেখুন','row',()=>{m.remove();show(query,page+1)});$('list').append(m)}
               if(page==1&&items[0])items[0].focus();
-            }catch(e){fail()}
+            }catch(e){fail(e)}
           }
-          async function open_(id,from){
-            const keep={nodes:[...$('list').childNodes],from:from,y:scrollY};
+          function push(){stack.push({nodes:[...$('list').childNodes],cats:[...$('cats').childNodes],server:server,focus:document.activeElement,y:scrollY})}
+          function back(){
+            const v=stack.pop(); if(!v)return false;
+            server=v.server;$('list').replaceChildren(...v.nodes);$('cats').replaceChildren(...v.cats);
+            scrollTo(0,v.y);if(v.focus&&v.focus.focus)v.focus.focus();return true}
+          function row(name,click){return el('button',name,'row',click)}
+          function focusFirst(){scrollTo(0,0);const f=$('list').querySelector('button');if(f)f.focus()}
+          async function open_(id){
             try{
               const d=await get('/api/posts/'+id);
-              saved=keep;
+              push();
               $('list').replaceChildren(el('h3',d.title));
-              const add=(name,url)=>$('list').append(el('button','▶ '+name,'row',()=>App.play(url,name)));
+              const add=(name,url)=>$('list').append(row('▶ '+name,()=>App.play(url,name)));
               if(typeof d.content=='string')add(d.title,d.content);
               else d.content.forEach((s,n)=>{
                 $('list').append(el('h3',s.seasonName||'Season '+(n+1)));
                 s.episodes.forEach((e,k)=>add(e.title||'Episode '+(k+1),e.link))});
-              scrollTo(0,0);
-              const first=$('list').querySelector('button');if(first)first.focus();
-            }catch(e){fail();saved=keep}
+              focusFirst();
+            }catch(e){push();fail(e)}
           }
-          function back(){
-            if(!saved)return false;
-            $('list').replaceChildren(...saved.nodes);scrollTo(0,saved.y);saved.from.focus();saved=null;return true}
-          [['','সব নতুন'],[6,'English'],[2,'Hindi'],[7,'Hindi Dubbed'],[3,'South Dubbed'],[1,'Animation'],[9,'English Series'],[5,'Hindi Series'],[22,'Dubbed Series'],[21,'Anime']].forEach(c=>
-            $('cats').append(el('button',c[1],'',()=>show(c[0]?'categoryExact='+c[0]:'',1))));
-          $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();show('searchTerm='+encodeURIComponent($('q').value),1)}};
+          async function page(url,opt){
+            const r=await fetch(url,opt);if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}
+          const dom=t=>new DOMParser().parseFromString(t,'text/html');
+          async function folder(url){
+            push();$('list').replaceChildren(el('h3','লোড হচ্ছে...'));
+            try{
+              const base=new URL(url),seen={},items=[];
+              dom(await page(url)).querySelectorAll('a[href]').forEach(a=>{
+                const u=new URL(a.getAttribute('href'),base);u.hash='';
+                if(u.origin!=base.origin||u.search||seen[u.href]||!u.pathname.startsWith(base.pathname)||u.pathname==base.pathname)return;
+                seen[u.href]=1;
+                let name=u.pathname.replace(/\/$/,'').split('/').pop();
+                try{name=decodeURIComponent(name)}catch(e){}
+                if(u.pathname.endsWith('/'))items.push(row('📁 '+name,()=>folder(u.href)));
+                else if(/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg)$/i.test(name))items.push(row('▶ '+name,()=>App.play(u.href,name)));
+              });
+              const f=el('input');f.placeholder='এই ফোল্ডারে খুঁজুন';
+              f.oninput=()=>items.forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(f.value.toLowerCase()));
+              $('list').replaceChildren(el('h3',items.length?'ফোল্ডার':'কিছু পাওয়া যায়নি'),f,...items);
+              focusFirst();
+            }catch(e){fail(e)}
+          }
+          const ICC='http://10.16.100.244/';
+          function iccCard(id,name,img){
+            const b=el('button','','',()=>iccOpen(id,name));
+            if(img){const i=el('img');i.src=new URL(img,ICC);b.append(i)}
+            b.append(el('div',name));return b}
+          async function iccOpen(id,name){
+            try{
+              const d=dom(await page(ICC+'player.php?play='+id));
+              const v=[...d.querySelectorAll('video source[src]')];
+              push();$('list').replaceChildren(el('h3',v.length?name:'ভিডিও লিংক পাওয়া যায়নি'),
+                ...v.map((x,n)=>{const t=name+(v.length>1?' - '+(n+1):'');return row('▶ '+t,()=>App.play(new URL(x.getAttribute('src'),ICC).href,t))}));
+              focusFirst();
+            }catch(e){push();fail(e)}
+          }
+          async function icc(q){
+            $('list').replaceChildren(el('h3','লোড হচ্ছে...'));
+            try{
+              let items;
+              if(q)items=JSON.parse(await page(ICC+'command.php',{method:'POST',body:new URLSearchParams({cSearch:q})})).map(p=>iccCard(p.id,p.name,p.image));
+              else items=[...dom(await page(ICC+'index.php')).querySelectorAll('div.post-wrapper > a')].map(a=>{
+                const i=a.querySelector('img'),id=(a.getAttribute('href').match(/play=(\d+)/)||[])[1];
+                return id&&i?iccCard(id,i.alt,i.getAttribute('src')):null}).filter(Boolean);
+              $('list').replaceChildren(...items);focusFirst();
+            }catch(e){fail(e)}
+          }
+          const CATS=[[6,'English'],[2,'Hindi'],[7,'Hindi Dubbed'],[3,'South Dubbed'],[4,'South Indian'],[8,'Foreign'],[1,'Animation'],[9,'English Series'],[5,'Hindi Series'],[22,'Dubbed Series'],[238,'Indian TV Show'],[21,'Anime'],[85,'Documentary'],[15,'WWE'],[80,'Featured']];
+          async function circle(){
+            server='circle';
+            const draw=list=>$('cats').replaceChildren(...[['','সব নতুন'],...list].map(c=>el('button',c[1],'',()=>{stack=[];show(c[0]?'categoryExact='+c[0]:'',1)})));
+            draw(CATS);show('',1);
+            try{
+              const d=await get('/api/categories');
+              const list=(Array.isArray(d)?d:d.categories||[]).filter(c=>c.id&&c.name).map(c=>[c.id,c.name]);
+              if(list.length&&server=='circle')draw(list);
+            }catch(e){}
+          }
+          const FOLDERS=[['Circle Folder (ftp5)','http://ftp5.circleftp.net/FILE/'],['DhakaFlix 7','http://172.16.50.7/DHAKA-FLIX-7/'],['DhakaFlix 8','http://172.16.50.8/DHAKA-FLIX-8/'],['DhakaFlix 9','http://172.16.50.9/DHAKA-FLIX-9/'],['DhakaFlix 10','http://172.16.50.10/DHAKA-FLIX-10/'],['DhakaFlix 12','http://172.16.50.12/DHAKA-FLIX-12/'],['DhakaFlix 14','http://172.16.50.14/DHAKA-FLIX-14/']];
+          function mine(){try{return JSON.parse(localStorage.getItem('mine'))||[]}catch(e){return []}}
+          function leave(){stack=[];$('cats').replaceChildren();$('list').replaceChildren()}
+          function servers(){
+            const b=(n,f)=>el('button',n,'',f);
+            $('top').replaceChildren(
+              b('⬅ Back',()=>back()),
+              b('CircleFTP',()=>{leave();circle()}),
+              b('ICC FTP',()=>{leave();server='icc';icc('')}),
+              ...FOLDERS.concat(mine()).map(s=>b(s[0],()=>{leave();server='folder';folder(s[1]).then(()=>stack=[])})),
+              b('➕ সার্ভার',()=>{
+                const u=(prompt('ফোল্ডার লিংক দিন','http://')||'').trim();
+                try{const x=new URL(u);const m=mine();m.push([x.host,u.replace(/\/?$/,'/')]);localStorage.setItem('mine',JSON.stringify(m));servers()}catch(e){}}),
+              b('✖ Quit',()=>App.quit()));
+          }
+          $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
           document.addEventListener('keydown',e=>{
             const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
             if(!dir||(document.activeElement==$('q')&&dir[0]))return;
@@ -152,7 +234,7 @@ jobs:
               if(main>5&&main+side*3<score){score=main+side*3;best=n}});
             if(best){best.focus();best.scrollIntoView({block:'nearest'})}
           });
-          show('',1);
+          servers();circle();
           </script>
           EOF
       - run: gradle assembleDebug
