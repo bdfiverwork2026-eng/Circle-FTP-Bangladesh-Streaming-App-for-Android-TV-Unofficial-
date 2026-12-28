@@ -21,7 +21,7 @@ jobs:
           android {
               namespace 'com.ibrah.circle'
               compileSdk 34
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 4; versionName '2.2' }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 6; versionName '2.4' }
           }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
@@ -89,8 +89,11 @@ jobs:
           button,input{font-size:16px;color:#eee;background:#1a2233;border:3px solid transparent;border-radius:10px;padding:10px}
           :focus{border-color:#0df!important;outline:0}
           input{width:100%;box-sizing:border-box}
-          #top,#cats{display:flex;flex-wrap:wrap;gap:6px;margin:10px 0}
-          #list{display:grid;grid-template-columns:repeat(auto-fill,minmax(140px,1fr));gap:10px}
+          #top,#cats,#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
+          @media(min-width:600px){#top,#cats,#list{grid-template-columns:repeat(4,minmax(0,1fr))}}
+          @media(min-width:900px){#top,#cats,#list{grid-template-columns:repeat(6,minmax(0,1fr))}}
+          button{min-width:0;word-wrap:break-word}
+          #list input{grid-column:1/-1}
           #list img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
           #list .row{grid-column:1/-1;text-align:left}
           h3{grid-column:1/-1;margin:10px 0 0}
@@ -149,20 +152,44 @@ jobs:
           async function page(url,opt){
             const r=await fetch(url,opt);if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}
           const dom=t=>new DOMParser().parseFromString(t,'text/html');
+          let turn=0;
+          const IPS={3:'15.1.4.7',4:'15.1.1.5',5:'15.1.1.15',6:'15.1.2.3',7:'15.1.4.8',8:'15.1.2.2',9:'15.1.2.12',10:'15.1.4.3',11:'15.1.2.6',12:'15.1.2.1',13:'15.1.1.18',15:'15.1.4.12',17:'15.1.3.8'};
+          function within(p){return Promise.race([p,new Promise((ok,no)=>setTimeout(()=>no(new Error('timeout')),8000))])}
+          async function probe(n){
+            const hosts=['ftp'+n+'.circleftp.net'];if(IPS[n])hosts.push(IPS[n]);
+            for(const h of hosts){
+              try{
+                const items=entries('http://'+h+'/FILE/',await within(page('http://'+h+'/FILE/')));
+                if(items.length)return {n:n,items:items};
+              }catch(e){}
+            }
+            return null}
+          async function allCircle(){
+            const mine_=++turn;
+            $('list').replaceChildren(el('h3','সার্ভার খোঁজা হচ্ছে, একটু অপেক্ষা করুন...'));
+            const jobs=[];for(let n=1;n<=25;n++)jobs.push(probe(n));
+            const found=(await Promise.all(jobs)).filter(Boolean);
+            if(mine_!=turn||server!='folder'||stack.length)return;
+            $('list').replaceChildren(el('h3',found.length?found.length+'টা সার্ভার চালু পাওয়া গেছে':'কোনো সার্ভার পাওয়া যায়নি ('+wv()+')'));
+            found.forEach(f=>$('list').append(el('h3','ftp'+f.n),...f.items));
+            focusFirst()}
+          function entries(url,html){
+            const base=new URL(url),seen={},items=[];
+            dom(html).querySelectorAll('a[href]').forEach(a=>{
+              const u=new URL(a.getAttribute('href'),base);u.hash='';
+              if(u.origin!=base.origin||u.search||seen[u.href]||u.pathname.indexOf(base.pathname)!=0||u.pathname==base.pathname)return;
+              seen[u.href]=1;
+              let name=u.pathname.replace(/\/$/,'').split('/').pop();
+              try{name=decodeURIComponent(name)}catch(e){}
+              if(u.pathname.endsWith('/'))items.push(row('📁 '+name,()=>folder(u.href)));
+              else if(/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg)$/i.test(name))items.push(row('▶ '+name,()=>App.play(u.href,name)));
+            });
+            return items}
           async function folder(url){
             push();$('list').replaceChildren(el('h3','লোড হচ্ছে...'));
             try{
-              const base=new URL(url),seen={},items=[];
-              dom(await page(url)).querySelectorAll('a[href]').forEach(a=>{
-                const u=new URL(a.getAttribute('href'),base);u.hash='';
-                if(u.origin!=base.origin||u.search||seen[u.href]||!u.pathname.startsWith(base.pathname)||u.pathname==base.pathname)return;
-                seen[u.href]=1;
-                let name=u.pathname.replace(/\/$/,'').split('/').pop();
-                try{name=decodeURIComponent(name)}catch(e){}
-                if(u.pathname.endsWith('/'))items.push(row('📁 '+name,()=>folder(u.href)));
-                else if(/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg)$/i.test(name))items.push(row('▶ '+name,()=>App.play(u.href,name)));
-              });
-              const f=el('input');f.placeholder='এই ফোল্ডারে খুঁজুন';
+              const items=entries(url,await page(url));
+          const f=el('input');f.placeholder='এই ফোল্ডারে খুঁজুন';
               f.oninput=()=>items.forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(f.value.toLowerCase()));
               $('list').replaceChildren(el('h3',items.length?'ফোল্ডার':'কিছু পাওয়া যায়নি'),f,...items);
               focusFirst();
@@ -204,14 +231,15 @@ jobs:
               if(list.length&&server=='circle')draw(list);
             }catch(e){}
           }
-          const FOLDERS=[['Circle Folder (ftp5)','http://ftp5.circleftp.net/FILE/'],['DhakaFlix 7','http://172.16.50.7/DHAKA-FLIX-7/'],['DhakaFlix 8','http://172.16.50.8/DHAKA-FLIX-8/'],['DhakaFlix 9','http://172.16.50.9/DHAKA-FLIX-9/'],['DhakaFlix 10','http://172.16.50.10/DHAKA-FLIX-10/'],['DhakaFlix 12','http://172.16.50.12/DHAKA-FLIX-12/'],['DhakaFlix 14','http://172.16.50.14/DHAKA-FLIX-14/']];
+          const FOLDERS=[['DhakaFlix 7','http://172.16.50.7/DHAKA-FLIX-7/'],['DhakaFlix 8','http://172.16.50.8/DHAKA-FLIX-8/'],['DhakaFlix 9','http://172.16.50.9/DHAKA-FLIX-9/'],['DhakaFlix 10','http://172.16.50.10/DHAKA-FLIX-10/'],['DhakaFlix 12','http://172.16.50.12/DHAKA-FLIX-12/'],['DhakaFlix 14','http://172.16.50.14/DHAKA-FLIX-14/']];
           function mine(){try{return JSON.parse(localStorage.getItem('mine'))||[]}catch(e){return []}}
-          function leave(){stack=[];$('cats').replaceChildren();$('list').replaceChildren()}
+          function leave(){turn++;stack=[];$('cats').replaceChildren();$('list').replaceChildren()}
           function servers(){
             const b=(n,f)=>el('button',n,'',f);
             $('top').replaceChildren(
               b('⬅ Back',()=>back()),
               b('CircleFTP',()=>{leave();circle()}),
+              b('📁 Circle সব ফোল্ডার',()=>{leave();server='folder';allCircle()}),
               b('ICC FTP',()=>{leave();server='icc';icc('')}),
               ...FOLDERS.concat(mine()).map(s=>b(s[0],()=>{leave();server='folder';folder(s[1]).then(()=>stack=[])})),
               b('➕ সার্ভার',()=>{
@@ -220,19 +248,30 @@ jobs:
               b('✖ Quit',()=>App.quit()));
           }
           $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
+          let wantX=null;
+          function rows(){
+            const out=[];let top=null;
+            Array.from(document.querySelectorAll('button,input')).filter(n=>n.offsetParent).forEach(n=>{
+              const y=n.getBoundingClientRect().top;
+              if(top===null||Math.abs(y-top)>8){out.push([]);top=y}
+              out[out.length-1].push(n)});
+            return out}
+          const mid=n=>{const r=n.getBoundingClientRect();return r.left+r.width/2};
           document.addEventListener('keydown',e=>{
-            const dir={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.key];
-            if(!dir||(document.activeElement==$('q')&&dir[0]))return;
+            const k=e.key,side=k=='ArrowLeft'||k=='ArrowRight';
+            if(!side&&k!='ArrowUp'&&k!='ArrowDown')return;
+            const cur=document.activeElement;
+            if(side&&cur.tagName=='INPUT')return;
             e.preventDefault();
-            const a=document.activeElement.getBoundingClientRect();
-            let best,score=1e9;
-            document.querySelectorAll('button,input').forEach(n=>{
-              if(n==document.activeElement)return;
-              const r=n.getBoundingClientRect();
-              const dx=r.x+r.width/2-a.x-a.width/2,dy=r.y+r.height/2-a.y-a.height/2;
-              const main=dx*dir[0]+dy*dir[1],side=Math.abs(dx*dir[1])+Math.abs(dy*dir[0]);
-              if(main>5&&main+side*3<score){score=main+side*3;best=n}});
-            if(best){best.focus();best.scrollIntoView({block:'nearest'})}
+            const g=rows(),y=g.findIndex(r=>r.indexOf(cur)>=0);
+            let next;
+            if(y<0)next=g.length&&g[0][0];
+            else if(side){next=g[y][g[y].indexOf(cur)+(k=='ArrowRight'?1:-1)];if(next)wantX=mid(next)}
+            else{
+              const r=g[y+(k=='ArrowDown'?1:-1)];
+              if(wantX===null||g[y].length>1)wantX=mid(cur);
+              if(r)next=r.reduce((a,b)=>Math.abs(mid(b)-wantX)<Math.abs(mid(a)-wantX)?b:a)}
+            if(next){next.focus();if(g[0]&&g[0].indexOf(next)>=0)scrollTo(0,0);else next.scrollIntoView(false)}
           });
           servers();circle();
           </script>
