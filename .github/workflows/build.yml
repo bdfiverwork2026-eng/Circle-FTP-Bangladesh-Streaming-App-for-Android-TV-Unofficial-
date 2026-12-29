@@ -7,7 +7,7 @@ jobs:
       - uses: actions/setup-java@v4
         with: {distribution: temurin, java-version: 17}
       - uses: gradle/actions/setup-gradle@v4
-        with: {gradle-version: 8.10.2}
+        with: {gradle-version: 8.11.1}
       - name: Create app
         run: |
           mkdir -p app/src/main/java/com/ibrah/circle app/src/main/assets
@@ -21,11 +21,11 @@ jobs:
           org.gradle.jvmargs=-Xmx3g
           EOF
           cat > app/build.gradle <<'EOF'
-          plugins { id 'com.android.application' version '8.7.3' }
+          plugins { id 'com.android.application' version '8.9.1' }
           android {
               namespace 'com.ibrah.circle'
-              compileSdk 34
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 7; versionName '3.0'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
+              compileSdk 36
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 8; versionName '3.1'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
           }
           dependencies { implementation 'org.videolan.android:libvlc-all:3.7.6' }
           EOF
