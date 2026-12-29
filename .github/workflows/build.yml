@@ -16,13 +16,18 @@ jobs:
           dependencyResolutionManagement { repositories { google(); mavenCentral() } }
           include ':app'
           EOF
+          cat > gradle.properties <<'EOF'
+          android.useAndroidX=true
+          org.gradle.jvmargs=-Xmx3g
+          EOF
           cat > app/build.gradle <<'EOF'
           plugins { id 'com.android.application' version '8.7.3' }
           android {
               namespace 'com.ibrah.circle'
               compileSdk 34
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 6; versionName '2.4' }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 7; versionName '3.0'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
           }
+          dependencies { implementation 'org.videolan.android:libvlc-all:3.7.6' }
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
@@ -40,6 +45,9 @@ jobs:
                   <category android:name="android.intent.category.LEANBACK_LAUNCHER"/>
                 </intent-filter>
               </activity>
+              <activity android:name=".PlayerActivity" android:exported="false" android:screenOrientation="sensorLandscape"
+                  android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboard|keyboardHidden|navigation|uiMode"
+                  android:theme="@android:style/Theme.Black.NoTitleBar.Fullscreen"/>
             </application>
           </manifest>
           EOF
@@ -47,10 +55,8 @@ jobs:
           package com.ibrah.circle;
           import android.app.Activity;
           import android.content.Intent;
-          import android.net.Uri;
           import android.os.Bundle;
           import android.webkit.*;
-          import android.widget.Toast;
 
           public class MainActivity extends Activity {
               WebView web;
@@ -67,18 +73,281 @@ jobs:
                   web.requestFocus();
               }
               @JavascriptInterface public void play(final String url, final String title) {
-                  runOnUiThread(() -> {
-                      Intent i = new Intent(Intent.ACTION_VIEW);
-                      i.setDataAndType(Uri.parse(url.replace(" ", "%20")), "video/*");
-                      i.setPackage("org.videolan.vlc");
-                      i.putExtra("title", title);
-                      try { startActivity(i); }
-                      catch (Exception e) { Toast.makeText(this, "VLC ইনস্টল করুন", Toast.LENGTH_LONG).show(); }
-                  });
+                  runOnUiThread(() -> startActivity(new Intent(this, PlayerActivity.class)
+                          .putExtra("url", url).putExtra("title", title)));
               }
               @JavascriptInterface public void quit() { finish(); }
               @Override public void onBackPressed() {
                   web.evaluateJavascript("back()", r -> { if (!"true".equals(r)) finish(); });
+              }
+          }
+          EOF
+          cat > app/src/main/java/com/ibrah/circle/PlayerActivity.java <<'EOF'
+          package com.ibrah.circle;
+          import android.app.Activity;
+          import android.app.AlertDialog;
+          import android.content.Intent;
+          import android.content.SharedPreferences;
+          import android.graphics.Color;
+          import android.net.Uri;
+          import android.os.Bundle;
+          import android.os.Handler;
+          import android.view.*;
+          import android.widget.*;
+          import java.util.ArrayList;
+          import org.videolan.libvlc.LibVLC;
+          import org.videolan.libvlc.Media;
+          import org.videolan.libvlc.MediaPlayer;
+          import org.videolan.libvlc.util.VLCVideoLayout;
+
+          public class PlayerActivity extends Activity {
+              private LibVLC vlc;
+              private MediaPlayer player;
+              private VLCVideoLayout video;
+              private LinearLayout panel;
+              private Button playButton;
+              private TextView time, status;
+              private SeekBar bar;
+              private SharedPreferences prefs;
+              private String url, title;
+              private long resumeAt;
+              private int scale;
+              private boolean dragging;
+              private final Handler handler = new Handler();
+              private final Runnable hide = () -> { if (player.isPlaying()) panel.setVisibility(View.GONE); };
+              private final Runnable tick = new Runnable() {
+                  @Override public void run() {
+                      long t = Math.max(0, player.getTime()), len = Math.max(0, player.getLength());
+                      time.setText(clock(t) + " / " + clock(len));
+                      if (!dragging && len > 0) bar.setProgress((int) (t * 1000 / len));
+                      playButton.setText(player.isPlaying() ? "⏸ পজ" : "▶ চালু");
+                      handler.postDelayed(this, 500);
+                  }
+              };
+
+              @Override protected void onCreate(Bundle b) {
+                  super.onCreate(b);
+                  url = getIntent().getStringExtra("url");
+                  title = getIntent().getStringExtra("title");
+                  prefs = getSharedPreferences("resume", MODE_PRIVATE);
+                  getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+
+                  FrameLayout root = new FrameLayout(this);
+                  root.setBackgroundColor(Color.BLACK);
+                  video = new VLCVideoLayout(this);
+                  root.addView(video, new FrameLayout.LayoutParams(-1, -1));
+                  panel = new LinearLayout(this);
+                  panel.setOrientation(LinearLayout.VERTICAL);
+                  panel.setBackgroundColor(0xCC000000);
+                  panel.setPadding(24, 16, 24, 16);
+                  status = text(title);
+                  panel.addView(status);
+                  time = text("লোড হচ্ছে...");
+                  panel.addView(time);
+                  bar = new SeekBar(this);
+                  bar.setMax(1000);
+                  bar.setFocusable(false);
+                  bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                      @Override public void onProgressChanged(SeekBar s, int p, boolean user) {}
+                      @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; handler.removeCallbacks(hide); }
+                      @Override public void onStopTrackingTouch(SeekBar s) {
+                          dragging = false;
+                          long len = player.getLength();
+                          if (len > 0) player.setTime(len * s.getProgress() / 1000);
+                          show();
+                      }
+                  });
+                  panel.addView(bar);
+                  LinearLayout row = new LinearLayout(this);
+                  button(row, "⏪ 10", () -> seek(-10000));
+                  playButton = button(row, "⏸ পজ", this::toggle);
+                  button(row, "10 ⏩", () -> seek(10000));
+                  button(row, "অডিও", () -> tracks(true));
+                  button(row, "সাবটাইটেল", () -> tracks(false));
+                  button(row, "স্ক্রিন", this::nextScale);
+                  button(row, "VLC অ্যাপ", this::external);
+                  panel.addView(row);
+                  root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
+                  root.setOnClickListener(v -> { if (panel.getVisibility() == View.VISIBLE) panel.setVisibility(View.GONE); else show(); });
+                  setContentView(root);
+
+                  ArrayList<String> options = new ArrayList<>();
+                  options.add("--http-reconnect");
+                  vlc = new LibVLC(this, options);
+                  player = new MediaPlayer(vlc);
+                  player.setEventListener(e -> {
+                      if (e.type == MediaPlayer.Event.Playing) {
+                          if (resumeAt > 0) { player.setTime(resumeAt); resumeAt = 0; }
+                          status.setText(title);
+                          show();
+                      } else if (e.type == MediaPlayer.Event.EncounteredError) {
+                          status.setText("ভিডিও চলছে না। \"VLC অ্যাপ\" বাটন দিয়ে চেষ্টা করুন।");
+                          panel.setVisibility(View.VISIBLE);
+                      } else if (e.type == MediaPlayer.Event.EndReached) {
+                          prefs.edit().remove(url).apply();
+                          finish();
+                      }
+                  });
+              }
+
+              @Override protected void onStart() {
+                  super.onStart();
+                  getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
+                          | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
+                  player.attachViews(video, null, true, false);
+                  Media media = new Media(vlc, Uri.parse(url.replace(" ", "%20")));
+                  media.setHWDecoderEnabled(true, false);
+                  media.addOption(":network-caching=1500");
+                  player.setMedia(media);
+                  media.release();
+                  resumeAt = prefs.getLong(url, 0);
+                  player.play();
+                  show();
+                  handler.post(tick);
+              }
+
+              @Override protected void onStop() {
+                  handler.removeCallbacks(tick);
+                  handler.removeCallbacks(hide);
+                  save();
+                  player.stop();
+                  player.detachViews();
+                  super.onStop();
+              }
+
+              @Override protected void onDestroy() {
+                  player.setEventListener(null);
+                  player.release();
+                  vlc.release();
+                  super.onDestroy();
+              }
+
+              private void save() {
+                  long t = player.getTime(), len = player.getLength();
+                  if (len <= 0) return;
+                  if (t > 15000 && t < len - 60000) prefs.edit().putLong(url, t).apply();
+                  else prefs.edit().remove(url).apply();
+              }
+
+              private TextView text(String s) {
+                  TextView v = new TextView(this);
+                  v.setText(s);
+                  v.setTextColor(Color.WHITE);
+                  v.setTextSize(15);
+                  return v;
+              }
+
+              private Button button(LinearLayout row, String label, final Runnable action) {
+                  final Button v = new Button(this);
+                  v.setText(label);
+                  v.setAllCaps(false);
+                  v.setTextSize(13);
+                  v.setTextColor(Color.WHITE);
+                  v.setPadding(4, 4, 4, 4);
+                  v.setBackgroundColor(0xFF1A2233);
+                  v.setOnFocusChangeListener((view, focused) -> {
+                      v.setBackgroundColor(focused ? 0xFF00DDFF : 0xFF1A2233);
+                      v.setTextColor(focused ? Color.BLACK : Color.WHITE);
+                  });
+                  v.setOnClickListener(view -> { show(); action.run(); });
+                  LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
+                  p.setMargins(4, 4, 4, 4);
+                  row.addView(v, p);
+                  return v;
+              }
+
+              private void show() {
+                  boolean wasHidden = panel.getVisibility() != View.VISIBLE;
+                  panel.setVisibility(View.VISIBLE);
+                  if (wasHidden || panel.findFocus() == null) playButton.requestFocus();
+                  handler.removeCallbacks(hide);
+                  handler.postDelayed(hide, 5000);
+              }
+
+              private void toggle() {
+                  if (player.isPlaying()) player.pause(); else player.play();
+              }
+
+              private void seek(long by) {
+                  long len = player.getLength(), t = player.getTime() + by;
+                  if (len <= 0) return;
+                  player.setTime(Math.max(0, Math.min(t, len - 1000)));
+              }
+
+              private void tracks(final boolean audio) {
+                  final MediaPlayer.TrackDescription[] list = audio ? player.getAudioTracks() : player.getSpuTracks();
+                  if (list == null || list.length == 0) {
+                      Toast.makeText(this, audio ? "অন্য অডিও নেই" : "সাবটাইটেল নেই", Toast.LENGTH_SHORT).show();
+                      return;
+                  }
+                  String[] names = new String[list.length];
+                  int now = audio ? player.getAudioTrack() : player.getSpuTrack(), checked = -1;
+                  for (int i = 0; i < list.length; i++) {
+                      names[i] = list[i].name;
+                      if (list[i].id == now) checked = i;
+                  }
+                  new AlertDialog.Builder(this)
+                          .setTitle(audio ? "অডিও" : "সাবটাইটেল")
+                          .setSingleChoiceItems(names, checked, (d, i) -> {
+                              if (audio) player.setAudioTrack(list[i].id); else player.setSpuTrack(list[i].id);
+                              d.dismiss();
+                          }).show();
+              }
+
+              private void nextScale() {
+                  MediaPlayer.ScaleType[] types = {MediaPlayer.ScaleType.SURFACE_BEST_FIT,
+                          MediaPlayer.ScaleType.SURFACE_FIT_SCREEN, MediaPlayer.ScaleType.SURFACE_FILL};
+                  scale = (scale + 1) % types.length;
+                  player.setVideoScale(types[scale]);
+              }
+
+              private void external() {
+                  Intent i = new Intent(Intent.ACTION_VIEW);
+                  i.setDataAndType(Uri.parse(url.replace(" ", "%20")), "video/*");
+                  i.setPackage("org.videolan.vlc");
+                  i.putExtra("title", title);
+                  try { startActivity(i); finish(); }
+                  catch (Exception e) { Toast.makeText(this, "VLC অ্যাপ ইনস্টল করা নেই", Toast.LENGTH_LONG).show(); }
+              }
+
+              @Override public boolean dispatchKeyEvent(KeyEvent e) {
+                  int k = e.getKeyCode();
+                  boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
+                  boolean hidden = panel.getVisibility() != View.VISIBLE;
+                  if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE) {
+                      if (down && e.getRepeatCount() == 0) { toggle(); show(); }
+                      return true;
+                  }
+                  if (k == KeyEvent.KEYCODE_MEDIA_FAST_FORWARD || k == KeyEvent.KEYCODE_MEDIA_REWIND) {
+                      if (down) { seek(k == KeyEvent.KEYCODE_MEDIA_REWIND ? -30000 : 30000); show(); }
+                      return true;
+                  }
+                  if (k == KeyEvent.KEYCODE_BACK) return super.dispatchKeyEvent(e);
+                  if (hidden) {
+                      if (k == KeyEvent.KEYCODE_DPAD_LEFT || k == KeyEvent.KEYCODE_DPAD_RIGHT) {
+                          if (down) seek(k == KeyEvent.KEYCODE_DPAD_LEFT ? -10000 : 10000);
+                          return true;
+                      }
+                      if (k == KeyEvent.KEYCODE_DPAD_CENTER || k == KeyEvent.KEYCODE_ENTER) {
+                          if (down && e.getRepeatCount() == 0) { toggle(); show(); }
+                          return true;
+                      }
+                      if (k == KeyEvent.KEYCODE_DPAD_UP || k == KeyEvent.KEYCODE_DPAD_DOWN) {
+                          if (down) show();
+                          return true;
+                      }
+                  } else if (down) show();
+                  return super.dispatchKeyEvent(e);
+              }
+
+              @Override public void onBackPressed() {
+                  if (panel.getVisibility() == View.VISIBLE && player.isPlaying()) panel.setVisibility(View.GONE);
+                  else finish();
+              }
+
+              private static String clock(long ms) {
+                  long s = ms / 1000;
+                  return String.format("%d:%02d:%02d", s / 3600, s / 60 % 60, s % 60);
               }
           }
           EOF
@@ -155,24 +424,31 @@ jobs:
           let turn=0;
           const IPS={3:'15.1.4.7',4:'15.1.1.5',5:'15.1.1.15',6:'15.1.2.3',7:'15.1.4.8',8:'15.1.2.2',9:'15.1.2.12',10:'15.1.4.3',11:'15.1.2.6',12:'15.1.2.1',13:'15.1.1.18',15:'15.1.4.12',17:'15.1.3.8'};
           function within(p){return Promise.race([p,new Promise((ok,no)=>setTimeout(()=>no(new Error('timeout')),8000))])}
-          async function probe(n){
-            const hosts=['ftp'+n+'.circleftp.net'];if(IPS[n])hosts.push(IPS[n]);
-            for(const h of hosts){
+          async function probe(name,urls){
+            for(const u of urls){
               try{
-                const items=entries('http://'+h+'/FILE/',await within(page('http://'+h+'/FILE/')));
-                if(items.length)return {n:n,items:items};
+                const items=entries(u,await within(page(u)));
+                if(items.length)return {name:name,items:items};
               }catch(e){}
             }
             return null}
-          async function allCircle(){
+          async function discover(jobs){
             const mine_=++turn;
             $('list').replaceChildren(el('h3','সার্ভার খোঁজা হচ্ছে, একটু অপেক্ষা করুন...'));
-            const jobs=[];for(let n=1;n<=25;n++)jobs.push(probe(n));
             const found=(await Promise.all(jobs)).filter(Boolean);
             if(mine_!=turn||server!='folder'||stack.length)return;
             $('list').replaceChildren(el('h3',found.length?found.length+'টা সার্ভার চালু পাওয়া গেছে':'কোনো সার্ভার পাওয়া যায়নি ('+wv()+')'));
-            found.forEach(f=>$('list').append(el('h3','ftp'+f.n),...f.items));
+            found.forEach(f=>$('list').append(el('h3',f.name),...f.items));
             focusFirst()}
+          function allCircle(){
+            const jobs=[];
+            for(let n=1;n<=25;n++){
+              const urls=['http://ftp'+n+'.circleftp.net/FILE/'];
+              if(IPS[n])urls.push('http://'+IPS[n]+'/FILE/');
+              jobs.push(probe('ftp'+n,urls))}
+            discover(jobs)}
+          function allFtpbd(){
+            discover([1,2,3,4,5].map(n=>probe('server'+n,['http://server'+n+'.ftpbd.net/FTP-'+n+'/','http://server'+n+'.ftpbd.net/'])))}
           function entries(url,html){
             const base=new URL(url),seen={},items=[];
             dom(html).querySelectorAll('a[href]').forEach(a=>{
@@ -240,6 +516,7 @@ jobs:
               b('⬅ Back',()=>back()),
               b('CircleFTP',()=>{leave();circle()}),
               b('📁 Circle সব ফোল্ডার',()=>{leave();server='folder';allCircle()}),
+              b('📁 FTPBD',()=>{leave();server='folder';allFtpbd()}),
               b('ICC FTP',()=>{leave();server='icc';icc('')}),
               ...FOLDERS.concat(mine()).map(s=>b(s[0],()=>{leave();server='folder';folder(s[1]).then(()=>stack=[])})),
               b('➕ সার্ভার',()=>{
