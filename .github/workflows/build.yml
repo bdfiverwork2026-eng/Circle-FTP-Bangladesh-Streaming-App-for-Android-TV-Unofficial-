@@ -185,6 +185,12 @@ jobs:
                       if (System.currentTimeMillis() - (Long) e.getValue() < 6 * 3600000L) out.append(e.getKey()).append('\n');
                   return out.toString();
               }
+              @JavascriptInterface public void link(final String u) {
+                  runOnUiThread(() -> {
+                      try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(u))); }
+                      catch (Exception e) { Toast.makeText(this, u, Toast.LENGTH_LONG).show(); }
+                  });
+              }
               @JavascriptInterface public void quit() { finish(); }
               @Override protected void onPause() { super.onPause(); web.evaluateJavascript("paused=true", null); }
               @Override protected void onResume() { super.onResume(); web.evaluateJavascript("paused=false", null); }
@@ -212,7 +218,8 @@ jobs:
           import org.videolan.libvlc.util.VLCVideoLayout;
 
           public class PlayerActivity extends Activity {
-              private LibVLC vlc;
+              private static LibVLC vlc;
+              private static final java.util.concurrent.ExecutorService closer = java.util.concurrent.Executors.newSingleThreadExecutor();
               private MediaPlayer player;
               private VLCVideoLayout video;
               private LinearLayout panel;
@@ -230,7 +237,7 @@ jobs:
               private final Runnable watchdog = () -> {
                   if (player == null || player.getTime() > 0) return;
                   if (!software) { software = true; restart(); }
-                  else { panel.setVisibility(View.VISIBLE); status.setText(title + " সাড়া দিচ্ছে না। \"পরের\" বা \"VLC অ্যাপ\" চেষ্টা করুন।"); }
+                  else { panel.setVisibility(View.VISIBLE); status.setText(title + " সাড়া দিচ্ছে না। তালিকার বা \"VLC অ্যাপ\" চেষ্টা করুন।"); }
               };
               private final Runnable hide = () -> { if (player != null && player.isPlaying()) panel.setVisibility(View.GONE); };
               private final Runnable tick = new Runnable() {
@@ -238,7 +245,7 @@ jobs:
                       long t = Math.max(0, player.getTime()), len = Math.max(0, player.getLength());
                       time.setText(clock(t) + " / " + clock(len));
                       if (!dragging && len > 0) bar.setProgress((int) (t * 1000 / len));
-                      playButton.setText(player.isPlaying() ? "⏸ পজ" : "▶ চালু");
+                      icon(playButton, player.isPlaying() ? 1 : 0);
                       handler.postDelayed(this, 500);
                   }
               };
@@ -258,7 +265,7 @@ jobs:
                   root.addView(video, new FrameLayout.LayoutParams(-1, -1));
                   panel = new LinearLayout(this);
                   panel.setOrientation(LinearLayout.VERTICAL);
-                  panel.setBackgroundColor(0xCC000000);
+                  panel.setBackgroundColor(0x99000000);
                   panel.setPadding(24, 16, 24, 16);
                   status = text(title);
                   panel.addView(status);
@@ -267,6 +274,13 @@ jobs:
                   bar = new SeekBar(this);
                   bar.setMax(1000);
                   bar.setFocusable(false);
+                  bar.getProgressDrawable().setColorFilter(0xFF00DDFF, android.graphics.PorterDuff.Mode.SRC_IN);
+                  bar.setScaleY(0.6f);
+                  android.graphics.drawable.GradientDrawable dot = new android.graphics.drawable.GradientDrawable();
+                  dot.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+                  dot.setColor(0xFF00DDFF);
+                  dot.setSize(22, 36);
+                  bar.setThumb(dot);
                   bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                       @Override public void onProgressChanged(SeekBar s, int p, boolean user) {}
                       @Override public void onStartTrackingTouch(SeekBar s) { dragging = true; handler.removeCallbacks(hide); }
@@ -279,18 +293,17 @@ jobs:
                   });
                   panel.addView(bar);
                   LinearLayout row = new LinearLayout(this);
-                  button(row, "⏪ 10", () -> seek(-10000));
-                  playButton = button(row, "⏸ পজ", this::toggle);
-                  button(row, "10 ⏩", () -> seek(10000));
-                  button(row, "⏭ পরের", () -> { if (index + 1 < list.length()) { save(); next(); }
-                      else Toast.makeText(this, "আর পর্ব নেই", Toast.LENGTH_SHORT).show(); });
-                  button(row, "অডিও", () -> tracks(true));
-                  button(row, "সাবটাইটেল", () -> tracks(false));
-                  button(row, "স্ক্রিন", this::nextScale);
-                  button(row, "ডিকোডার", () -> { software = !software; save(); restart();
-                      Toast.makeText(this, software ? "সফটওয়্যার ডিকোডার" : "হার্ডওয়্যার ডিকোডার", Toast.LENGTH_SHORT).show(); });
-                  button(row, "VLC অ্যাপ", this::external);
-                  panel.addView(row);
+                  icon(button(row, "", () -> seek(-10000)), 2);
+              playButton = button(row, "", this::toggle); icon(playButton, 1);
+              icon(button(row, "", () -> seek(10000)), 3);
+              icon(button(row, "", this::episodes), 4);
+              icon(button(row, "", () -> tracks(true)), 5);
+              icon(button(row, "", () -> tracks(false)), 6);
+              icon(button(row, "", this::nextScale), 7);
+              icon(button(row, "", () -> { software = !software; save(); restart();
+                  Toast.makeText(this, software ? "সফটওয়্যার ডিকোডার" : "হার্ডওয়্যার ডিকোডার", Toast.LENGTH_SHORT).show(); }), 8);
+              icon(button(row, "", this::external), 9);
+              panel.addView(row);
                   root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
                   final GestureDetector taps = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
                       @Override public boolean onDown(MotionEvent e) { return true; }
@@ -311,7 +324,7 @@ jobs:
 
                   ArrayList<String> options = new ArrayList<>();
                   options.add("--http-reconnect");
-                  vlc = new LibVLC(this, options);
+                  if (vlc == null) vlc = new LibVLC(getApplicationContext(), options);
               }
 
               private void start() {
@@ -327,7 +340,7 @@ jobs:
                           panel.setVisibility(View.VISIBLE);
                           if (live()) {
                               getSharedPreferences("dead", MODE_PRIVATE).edit().putLong(url, System.currentTimeMillis()).apply();
-                              status.setText(title + " চলছে না। অন্য চ্যানেল বেছে নিন বা \"পরের\" চাপুন।");
+                              status.setText(title + " চলছে না। অন্য চ্যানেল বেছে নিন বা তালিকার চাপুন।");
                           } else status.setText("ভিডিও চলছে না। \"VLC অ্যাপ\" বাটন দিয়ে চেষ্টা করুন।");
                       } else if (e.type == MediaPlayer.Event.EndReached) {
                           prefs.edit().remove(url).apply();
@@ -346,7 +359,7 @@ jobs:
                   player = null;
                   old.setEventListener(null);
                   old.detachViews();
-                  new Thread(() -> { old.stop(); old.release(); }).start();
+                  closer.execute(() -> { old.stop(); old.release(); });
               }
 
               private void restart() {
@@ -374,6 +387,7 @@ jobs:
                   status.setText(title);
                   Media media = new Media(vlc, Uri.parse(url.replace(" ", "%20")));
                   media.setHWDecoderEnabled(!software, false);
+                  if (live()) media.addOption(":preferred-resolution=720");
                   media.addOption(live() ? ":network-caching=3000" : ":network-caching=1500");
                   player.setMedia(media);
                   media.release();
@@ -410,8 +424,7 @@ jobs:
               }
 
               @Override protected void onDestroy() {
-                  if (vlc != null) vlc.release();
-                  super.onDestroy();
+                                    super.onDestroy();
               }
 
               private void save() {
@@ -421,7 +434,40 @@ jobs:
                   if (t > 15000 && t < len - 60000) prefs.edit().putLong(url, t).apply();
                   else prefs.edit().remove(url).apply();
               }
-              private TextView text(String s) {
+                  private void icon(Button b, final int kind) {
+                  final android.graphics.Paint p = new android.graphics.Paint(1);
+                  p.setColor(0xDDFFFFFF); p.setStrokeWidth(3); p.setTextAlign(android.graphics.Paint.Align.CENTER);
+                  final String[] d = {"M8,5L19,12L8,19Z", "M7,5h3v14h-3zM14,5h3v14h-3z", "M11,6L4,12L11,18ZM20,6L13,12L20,18Z",
+                      "M4,6L11,12L4,18ZM13,6L20,12L13,18Z", "M4,6h2v2h-2zM8,6h12v2h-12zM4,11h2v2h-2zM8,11h12v2h-12zM4,16h2v2h-2zM8,16h12v2h-12z",
+                      "M4,9h4l5,-4v14l-5,-4h-4zM16,8h2v8h-2z", "M3,6h18v12h-18zM6,13v2h7v-2zM15,13v2h3v-2z",
+                      "M4,4h6v2h-4v4h-2zM14,4h6v6h-2v-4h-4zM4,14h2v4h4v2h-6zM18,14h2v6h-6v-2h4z",
+                      "M7,7h10v10h-10zM9,3h2v3h-2zM13,3h2v3h-2zM9,18h2v3h-2zM13,18h2v3h-2zM3,9h3v2h-3zM3,13h3v2h-3zM18,9h3v2h-3zM18,13h3v2h-3z",
+                      "M5,5h6v2h-4v10h10v-4h2v6h-14zM13,4h7v7h-2v-3.5l-6,6l-1.5,-1.5l6,-6h-3.5z"};
+                  final android.graphics.Path path = new android.graphics.Path();
+                  java.util.regex.Matcher m = java.util.regex.Pattern.compile("([MLhvlZz])([^MLhvlZz]*)").matcher(d[kind]);
+                  while (m.find()) {
+                      char c = m.group(1).charAt(0);
+                      String[] n = m.group(2).isEmpty() ? new String[0] : m.group(2).split(",");
+                      float x = n.length > 0 ? Float.parseFloat(n[0]) : 0, y = n.length > 1 ? Float.parseFloat(n[1]) : 0;
+                      if (c == 'M') path.moveTo(x, y); else if (c == 'L') path.lineTo(x, y);
+                      else if (c == 'h') path.rLineTo(x, 0); else if (c == 'v') path.rLineTo(0, x);
+                      else if (c == 'l') path.rLineTo(x, y); else path.close();
+                  }
+                  android.graphics.drawable.Drawable dr = new android.graphics.drawable.Drawable() {
+                      @Override public void draw(android.graphics.Canvas cv) {
+                          cv.save(); cv.translate(getBounds().left, getBounds().top);
+                          cv.scale(getBounds().width() / 24f, getBounds().height() / 24f);
+                          cv.drawPath(path, p); cv.restore();
+                      }
+                      @Override public void setAlpha(int al) {}
+                      @Override public void setColorFilter(android.graphics.ColorFilter f) {}
+                      @Override public int getOpacity() { return android.graphics.PixelFormat.TRANSLUCENT; }
+                  };
+                  int size = (int) (22 * getResources().getDisplayMetrics().density);
+                  dr.setBounds(0, 0, size, size);
+                  b.setCompoundDrawables(null, dr, null, null);
+              }
+          private TextView text(String s) {
                   TextView v = new TextView(this);
                   v.setText(s);
                   v.setTextColor(Color.WHITE);
@@ -436,10 +482,10 @@ jobs:
                   v.setTextSize(13);
                   v.setTextColor(Color.WHITE);
                   v.setPadding(4, 4, 4, 4);
-                  v.setBackgroundColor(0xFF1A2233);
+                  v.setBackgroundColor(0x33FFFFFF);
                   v.setOnFocusChangeListener((view, focused) -> {
-                      v.setBackgroundColor(focused ? 0xFF00DDFF : 0xFF1A2233);
-                      v.setTextColor(focused ? Color.BLACK : Color.WHITE);
+                      v.setBackgroundColor(focused ? 0x9900DDFF : 0x33FFFFFF);
+                      
                   });
                   v.setOnClickListener(view -> { show(); action.run(); });
                   LinearLayout.LayoutParams p = new LinearLayout.LayoutParams(0, -2, 1);
@@ -486,7 +532,17 @@ jobs:
                           }).show();
               }
 
-              private void nextScale() {
+                  private void episodes() {
+                  String[] names = new String[list.length()];
+                  for (int i = 0; i < names.length; i++) names[i] = list.optJSONObject(i).optString("title");
+                  handler.removeCallbacks(hide);
+                  new AlertDialog.Builder(this).setTitle("তালিকা")
+                      .setSingleChoiceItems(names, index, (dlg, i) -> {
+                          dlg.dismiss();
+                          if (i != index) { save(); index = i; pick(); software = false; restart(); }
+                      }).show();
+              }
+          private void nextScale() {
                   MediaPlayer.ScaleType[] types = {MediaPlayer.ScaleType.SURFACE_BEST_FIT,
                           MediaPlayer.ScaleType.SURFACE_FIT_SCREEN, MediaPlayer.ScaleType.SURFACE_FILL};
                   scale = (scale + 1) % types.length;
@@ -765,6 +821,7 @@ jobs:
             const tab=(n,f,o)=>el('button',n,'',()=>tv(f,o));
             $('cats').replaceChildren(tab('🇧🇩 বাংলাদেশ','bd.m3u'),el('button','📰 বাংলা নিউজ','',newsTab),tab('ভারত বাংলা','in.m3u',BANGLA),tab('🇮🇳 ভারত সব','in.m3u'),tab('⚽ ফ্রি খেলা','free'),tab('খেলা আরও',CAT+'sports.m3u'),tab('খবর',CAT+'news.m3u'),
               tab('সিনেমা',CAT+'movies.m3u'),tab('কার্টুন',CAT+'kids.m3u'),tab('গান',CAT+'music.m3u'),tab('বিনোদন',CAT+'entertainment.m3u'),
+              tab('🕌 ইসলামিক',CAT+'religious.m3u',/quran|sunnah|islam|peace|makkah|madin|madani|iqra/i),el('button','📡 BTV (ওয়েবসাইট)','',()=>App.link('https://www.btv.gov.bd/')),
               tab('🌍 সব চ্যানেল','https://iptv-org.github.io/iptv/index.m3u'));
             const info=el('h3','চ্যানেল খোঁজা হচ্ছে...');info.style.gridColumn='1/-1';$('list').replaceChildren(info);
             let all;
@@ -910,7 +967,7 @@ jobs:
             $('top').replaceChildren(b('⬅',()=>back()),b('🏠 হোম',home),b('🔍',openSearch),b('📺 টিভি',()=>tv('bd.m3u')),b('★ পছন্দ',favorites),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖',()=>App.quit()))}
           function openSearch(){const q=$('q');q.hidden=false;q.focus()}
           $('q').onblur=()=>{$('q').hidden=true};
-          $('q').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('q').blur();if(server=='tv'){tv(tvTab[0],tvTab[1],$('q').value);return}stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
+          $('q').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('q').blur();if(server=='tv'){tv(tvTab[0],tvTab[1],$('q').value);return}const t=$('q').value.trim();if(t)searchAll(t)}};
           let toastTimer;
           function toast(t){const d=$('toast');d.textContent=t;d.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>d.style.display='none',2000)}
           const favKey=x=>x.type+':'+(x.url||x.id);
@@ -973,6 +1030,64 @@ jobs:
               if(r)next=r.reduce((a,b)=>Math.abs(mid(b)-wantX)<Math.abs(mid(a)-wantX)?b:a)}
             if(next){next.focus();if(g[0]&&g[0].indexOf(next)>=0)scrollTo(0,0);else next.scrollIntoView(false)}
           });
+          function about(){
+            leave();server='about';
+            const go=(t,u)=>row(t,()=>App.link(u));
+            $('list').append(el('h3','ডেভেলপার: ibrahim'),
+              el('h3','শিক্ষার্থী, ইসলামিক স্টাডিজ, ঢাকা কলেজ, ঢাকা সেন্ট্রাল ইউনিভার্সিটি। ফ্রিল্যান্সার ও ডেভেলপার।'),
+              el('h3','Dhaka, বাংলাদেশ'),
+              go('Facebook-এ ফলো করুন','https://www.facebook.com/muhammadibrahimsiddiknasib'),
+              go('✉ m.ibrahimsiddik.dc@gmail.com','mailto:m.ibrahimsiddik.dc@gmail.com'),
+              go('☎ 01334102036','tel:01334102036'));
+            $('list').querySelector('button').focus();
+          }
+          async function searchAll(q){
+            leave();server='all';const mine_=turn;
+            $('list').replaceChildren(el('h3','খুঁজছি...'));
+            const circleFind=async t=>(await get('/api/posts?searchTerm='+encodeURIComponent(t)+'&order=desc')).posts.filter(p=>p.type=='singleVideo'||p.type=='series').map(card);
+            const iccFind=async t=>JSON.parse(await page(ICC+'command.php',{method:'POST',body:new URLSearchParams({cSearch:t})})).map(p=>iccCard(p.id,p.name,p.image));
+            const run=async t=>(await Promise.allSettled([circleFind(t),iccFind(t),dhakaFind(t)])).flatMap(r=>r.value||[]);
+            let found=await run(q);
+            if(!found.length&&/[\u0980-\u09ff]/.test(q))found=await run(latin(q));
+            const word=q.split(/\s+/).sort((a,b)=>b.length-a.length)[0];
+            if(!found.length&&word!=q)found=await run(word);
+            if(mine_!=turn)return;
+            $('list').replaceChildren(el('h3',found.length?'ফলাফল':'কিছু পাওয়া যায়নি'),...found);
+            const f=$('list').querySelector('button');if(f)f.focus();
+          }
+          async function dhakaFind(t){
+            const pattern=t.replace(/[.*+?^${}()|[\]\\]/g,'\\$&').split(/\s+/).join('.*');
+            const one=async s=>{
+              const u=new URL(s[1]);
+              const d=JSON.parse(await within(page(s[1],{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action:'get',search:{href:u.pathname,pattern:pattern,ignorecase:true}})})));
+              return (d.search||[]).slice(0,15).map(h=>{
+                const url=new URL(h.href,u).href;let name=h.href.replace(/\/$/,'').split('/').pop();
+                try{name=decodeURIComponent(name)}catch(e){}
+                if(h.href.endsWith('/'))return row('📁 '+name,()=>folder(url));
+                return VIDEO.test(name)?videoRow([{title:name,url:url}],0):null}).filter(Boolean)};
+            return (await Promise.allSettled(FOLDERS.map(one))).flatMap(r=>r.value||[])}
+          function latin(t){
+            const from='অআইঈউঊএঐওঔকখগঘঙচছজঝঞটঠডঢণতথদধনপফবভমযরলশষসহড়ঢ়য়ৎংািীুূৃেৈোৌ';
+            const to='o,a,i,i,u,u,e,oi,o,ou,k,kh,g,gh,ng,ch,ch,j,jh,n,t,th,d,dh,n,t,th,d,dh,n,p,f,b,bh,m,j,r,l,sh,sh,s,h,r,rh,y,t,ng,a,i,i,u,u,ri,e,oi,o,ou'.split(',');
+            return [...t.normalize('NFC')].map(c=>{const i=from.indexOf(c);return i>=0?to[i]:c.charCodeAt(0)>=0x980&&c.charCodeAt(0)<=0x9ff?'':c}).join('')}
+          // saved copies show at once, then refresh in the background
+          function read(k){try{return JSON.parse(localStorage.getItem('c:'+k))}catch(e){return null}}
+          function write(k,v){const t=JSON.stringify({t:Date.now(),v:v});if(t.length>600000)return;
+            try{localStorage.setItem('c:'+k,t)}catch(e){Object.keys(localStorage).filter(x=>x.startsWith('c:')).forEach(x=>localStorage.removeItem(x))}}
+          function cached(raw,key){
+            return async(...a)=>{
+              const k=key(...a);if(!k)return raw(...a);
+              const hit=read(k),fresh=()=>raw(...a).then(v=>{write(k,v);return v});
+              if(!hit)return fresh();
+              if(Date.now()-hit.t>600000)fresh().catch(()=>{});
+              return hit.v}}
+          page=cached(page,(u,o)=>o?null:u);
+          get=cached(get,p=>p);
+          const rawAlive=alive;
+          alive=async u=>{const h=read('a:'+u);if(h&&Date.now()-h.t<10800000)return true;const ok=await rawAlive(u);if(ok)write('a:'+u,1);return ok};
+          setInterval(()=>{if(!paused)['bd.m3u'].forEach(f=>page(LISTS+f).catch(()=>{}))},1800000);
+          const oldServers=servers;
+          servers=function(){oldServers();$('top').append(el('button','ⓘ About','',about))};
           servers();circle();
           setTimeout(()=>toast('পছন্দে রাখতে OK চেপে ধরে রাখুন'),1500);
           </script>
