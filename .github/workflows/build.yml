@@ -25,7 +25,7 @@ jobs:
           android {
               namespace 'com.ibrah.circle'
               compileSdk 36
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 8; versionName '3.1'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 9; versionName '3.2'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
           }
           dependencies { implementation 'org.videolan.android:libvlc-all:3.7.6' }
           EOF
@@ -72,9 +72,9 @@ jobs:
                   web.loadUrl("file:///android_asset/index.html");
                   web.requestFocus();
               }
-              @JavascriptInterface public void play(final String url, final String title) {
+              @JavascriptInterface public void play(final String list, final int index) {
                   runOnUiThread(() -> startActivity(new Intent(this, PlayerActivity.class)
-                          .putExtra("url", url).putExtra("title", title)));
+                          .putExtra("list", list).putExtra("index", index)));
               }
               @JavascriptInterface public void quit() { finish(); }
               @Override public void onBackPressed() {
@@ -111,6 +111,8 @@ jobs:
               private SharedPreferences prefs;
               private String url, title;
               private long resumeAt;
+              private org.json.JSONArray list;
+              private int index;
               private int scale;
               private boolean dragging;
               private final Handler handler = new Handler();
@@ -127,8 +129,10 @@ jobs:
 
               @Override protected void onCreate(Bundle b) {
                   super.onCreate(b);
-                  url = getIntent().getStringExtra("url");
-                  title = getIntent().getStringExtra("title");
+                  try { list = new org.json.JSONArray(getIntent().getStringExtra("list")); }
+                  catch (Exception e) { finish(); return; }
+                  index = getIntent().getIntExtra("index", 0);
+                  pick();
                   prefs = getSharedPreferences("resume", MODE_PRIVATE);
                   getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
 
@@ -162,6 +166,8 @@ jobs:
                   button(row, "⏪ 10", () -> seek(-10000));
                   playButton = button(row, "⏸ পজ", this::toggle);
                   button(row, "10 ⏩", () -> seek(10000));
+                  button(row, "⏭ পরের", () -> { if (index + 1 < list.length()) { save(); next(); }
+                      else Toast.makeText(this, "আর পর্ব নেই", Toast.LENGTH_SHORT).show(); });
                   button(row, "অডিও", () -> tracks(true));
                   button(row, "সাবটাইটেল", () -> tracks(false));
                   button(row, "স্ক্রিন", this::nextScale);
@@ -185,7 +191,7 @@ jobs:
                           panel.setVisibility(View.VISIBLE);
                       } else if (e.type == MediaPlayer.Event.EndReached) {
                           prefs.edit().remove(url).apply();
-                          finish();
+                          if (index + 1 < list.length()) next(); else finish();
                       }
                   });
               }
@@ -195,6 +201,19 @@ jobs:
                   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                           | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
                   player.attachViews(video, null, true, false);
+                  load();
+                  show();
+                  handler.post(tick);
+              }
+
+              private void pick() {
+                  org.json.JSONObject item = list.optJSONObject(index);
+                  url = item.optString("url");
+                  title = item.optString("title");
+              }
+
+              private void load() {
+                  status.setText(title);
                   Media media = new Media(vlc, Uri.parse(url.replace(" ", "%20")));
                   media.setHWDecoderEnabled(true, false);
                   media.addOption(":network-caching=1500");
@@ -202,10 +221,14 @@ jobs:
                   media.release();
                   resumeAt = prefs.getLong(url, 0);
                   player.play();
-                  show();
-                  handler.post(tick);
               }
 
+              private void next() {
+                  player.stop();
+                  index++;
+                  pick();
+                  load();
+              }
               @Override protected void onStop() {
                   handler.removeCallbacks(tick);
                   handler.removeCallbacks(hide);
@@ -216,9 +239,11 @@ jobs:
               }
 
               @Override protected void onDestroy() {
-                  player.setEventListener(null);
-                  player.release();
-                  vlc.release();
+                  if (player != null) {
+                      player.setEventListener(null);
+                      player.release();
+                      vlc.release();
+                  }
                   super.onDestroy();
               }
 
@@ -400,17 +425,24 @@ jobs:
           }
           function push(){stack.push({nodes:[...$('list').childNodes],cats:[...$('cats').childNodes],server:server,focus:document.activeElement,y:scrollY})}
           function back(){
-            const v=stack.pop(); if(!v)return false;
+            const v=stack.pop(); if(!v){if(atHome)return false;home();return true}
             server=v.server;$('list').replaceChildren(...v.nodes);$('cats').replaceChildren(...v.cats);
             scrollTo(0,v.y);if(v.focus&&v.focus.focus)v.focus.focus();return true}
           function row(name,click){return el('button',name,'row',click)}
+          function store(k){try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return []}}
+          function play(list,i){
+            const x=list[i];
+            try{localStorage.setItem('recent',JSON.stringify([x].concat(store('recent').filter(r=>r.url!=x.url)).slice(0,30)))}catch(e){}
+            const from=Math.max(0,i-50);
+            App.play(JSON.stringify(list.slice(from,from+300)),i-from)}
+          function videoRow(list,i){return row('▶ '+list[i].title,()=>play(list,i))}
           function focusFirst(){scrollTo(0,0);const f=$('list').querySelector('button');if(f)f.focus()}
           async function open_(id){
             try{
               const d=await get('/api/posts/'+id);
               push();
               $('list').replaceChildren(el('h3',d.title));
-              const add=(name,url)=>$('list').append(row('▶ '+name,()=>App.play(url,name)));
+              const eps=[];const add=(name,url)=>{eps.push({title:name,url:url});$('list').append(videoRow(eps,eps.length-1))};
               if(typeof d.content=='string')add(d.title,d.content);
               else d.content.forEach((s,n)=>{
                 $('list').append(el('h3',s.seasonName||'Season '+(n+1)));
@@ -450,7 +482,7 @@ jobs:
           function allFtpbd(){
             discover([1,2,3,4,5].map(n=>probe('server'+n,['http://server'+n+'.ftpbd.net/FTP-'+n+'/','http://server'+n+'.ftpbd.net/'])))}
           function entries(url,html){
-            const base=new URL(url),seen={},items=[];
+            const base=new URL(url),seen={},items=[],vids=[];
             dom(html).querySelectorAll('a[href]').forEach(a=>{
               const u=new URL(a.getAttribute('href'),base);u.hash='';
               if(u.origin!=base.origin||u.search||seen[u.href]||u.pathname.indexOf(base.pathname)!=0||u.pathname==base.pathname)return;
@@ -458,7 +490,7 @@ jobs:
               let name=u.pathname.replace(/\/$/,'').split('/').pop();
               try{name=decodeURIComponent(name)}catch(e){}
               if(u.pathname.endsWith('/'))items.push(row('📁 '+name,()=>folder(u.href)));
-              else if(/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg)$/i.test(name))items.push(row('▶ '+name,()=>App.play(u.href,name)));
+              else if(/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg)$/i.test(name)){vids.push({title:name,url:u.href});items.push(videoRow(vids,vids.length-1))}
             });
             return items}
           async function folder(url){
@@ -481,7 +513,7 @@ jobs:
               const d=dom(await page(ICC+'player.php?play='+id));
               const v=[...d.querySelectorAll('video source[src]')];
               push();$('list').replaceChildren(el('h3',v.length?name:'ভিডিও লিংক পাওয়া যায়নি'),
-                ...v.map((x,n)=>{const t=name+(v.length>1?' - '+(n+1):'');return row('▶ '+t,()=>App.play(new URL(x.getAttribute('src'),ICC).href,t))}));
+                ...v.map((x,n)=>{const t=name+(v.length>1?' - '+(n+1):'');return videoRow([{title:t,url:new URL(x.getAttribute('src'),ICC).href}],0)}));
               focusFirst();
             }catch(e){push();fail(e)}
           }
@@ -508,22 +540,31 @@ jobs:
             }catch(e){}
           }
           const FOLDERS=[['DhakaFlix 7','http://172.16.50.7/DHAKA-FLIX-7/'],['DhakaFlix 8','http://172.16.50.8/DHAKA-FLIX-8/'],['DhakaFlix 9','http://172.16.50.9/DHAKA-FLIX-9/'],['DhakaFlix 10','http://172.16.50.10/DHAKA-FLIX-10/'],['DhakaFlix 12','http://172.16.50.12/DHAKA-FLIX-12/'],['DhakaFlix 14','http://172.16.50.14/DHAKA-FLIX-14/']];
-          function mine(){try{return JSON.parse(localStorage.getItem('mine'))||[]}catch(e){return []}}
-          function leave(){turn++;stack=[];$('cats').replaceChildren();$('list').replaceChildren()}
+          function mine(){return store('mine')}
+          let atHome=true;
+          function leave(){turn++;atHome=false;stack=[];$('cats').replaceChildren();$('list').replaceChildren()}
+          function home(){leave();atHome=true;circle()}
+          function recent(){
+            leave();server='folder';
+            const r=store('recent');
+            $('list').append(el('h3',r.length?'যা দেখছিলাম':'এখনো কিছু দেখা হয়নি'),...r.map(x=>videoRow([x],0)));
+            focusFirst()}
+          function serverMenu(){
+            leave();server='folder';
+            const go=(n,f)=>el('button',n,'',f);
+            const open=u=>()=>{leave();server='folder';folder(u).then(()=>stack=[])};
+            $('list').append(
+              go('📁 Circle সব ফোল্ডার',()=>{leave();server='folder';allCircle()}),
+              go('📁 FTPBD',()=>{leave();server='folder';allFtpbd()}),
+              go('ICC FTP',()=>{leave();server='icc';icc('')}),
+              ...FOLDERS.concat(mine()).map(x=>go(x[0],open(x[1]))),
+              go('➕ নতুন সার্ভার',()=>{
+                const u=(prompt('ফোল্ডার লিংক দিন','http://')||'').trim();
+                try{const x=new URL(u);const m=mine();m.push([x.host,u.replace(/\/?$/,'/')]);localStorage.setItem('mine',JSON.stringify(m));serverMenu()}catch(e){}}));
+            focusFirst()}
           function servers(){
             const b=(n,f)=>el('button',n,'',f);
-            $('top').replaceChildren(
-              b('⬅ Back',()=>back()),
-              b('CircleFTP',()=>{leave();circle()}),
-              b('📁 Circle সব ফোল্ডার',()=>{leave();server='folder';allCircle()}),
-              b('📁 FTPBD',()=>{leave();server='folder';allFtpbd()}),
-              b('ICC FTP',()=>{leave();server='icc';icc('')}),
-              ...FOLDERS.concat(mine()).map(s=>b(s[0],()=>{leave();server='folder';folder(s[1]).then(()=>stack=[])})),
-              b('➕ সার্ভার',()=>{
-                const u=(prompt('ফোল্ডার লিংক দিন','http://')||'').trim();
-                try{const x=new URL(u);const m=mine();m.push([x.host,u.replace(/\/?$/,'/')]);localStorage.setItem('mine',JSON.stringify(m));servers()}catch(e){}}),
-              b('✖ Quit',()=>App.quit()));
-          }
+            $('top').replaceChildren(b('⬅ Back',()=>back()),b('🏠 হোম',home),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖ Quit',()=>App.quit()))}
           $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
           let wantX=null;
           function rows(){
