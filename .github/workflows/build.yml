@@ -194,6 +194,21 @@ jobs:
                       catch (Exception e) { Toast.makeText(this, u, Toast.LENGTH_LONG).show(); }
                   });
               }
+              @JavascriptInterface public void voice() {
+                  runOnUiThread(() -> {
+                      Intent i = new Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH);
+                      i.putExtra(android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL, android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM);
+                      try { startActivityForResult(i, 7); }
+                      catch (Exception e) { Toast.makeText(this, "এই ডিভাইসে ভয়েস সার্চ নেই", Toast.LENGTH_SHORT).show(); }
+                  });
+              }
+              @Override protected void onActivityResult(int code, int result, Intent data) {
+                  super.onActivityResult(code, result, data);
+                  if (code != 7 || result != RESULT_OK || data == null) return;
+                  java.util.ArrayList<String> said = data.getStringArrayListExtra(android.speech.RecognizerIntent.EXTRA_RESULTS);
+                  if (said != null && !said.isEmpty())
+                      web.evaluateJavascript("searchAll(" + org.json.JSONObject.quote(said.get(0)) + ")", null);
+              }
               @JavascriptInterface public void quit() { finish(); }
               @Override protected void onPause() { super.onPause(); web.evaluateJavascript("paused=true", null); }
               @Override protected void onResume() { super.onResume(); web.evaluateJavascript("paused=false", null); }
@@ -649,6 +664,22 @@ jobs:
           h3{font-size:16px;color:#8fd8ff}
           .fav::after{content:' ★';color:#ffc400}
           #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#24406b;padding:10px 18px;border-radius:24px;display:none;z-index:9}
+          body{background:radial-gradient(1200px 500px at 20% -10%,#16294d,#080b12 60%) fixed;min-height:100vh}
+          #top,#cats{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}
+          #top::before{content:'▶ Circle VLC';flex-basis:100%;font-weight:bold;font-size:20px;color:#0df}
+          button,input{border-width:2px;border-radius:14px;background:#ffffff12;transition:transform .18s,box-shadow .18s,background .18s;scroll-margin:80px}
+          #top button,#cats button{border-radius:99px;padding:8px 14px;font-size:14px}
+          button:focus{transform:scale(1.07);box-shadow:0 0 22px #00ddff88;background:#00ddff2e;position:relative;z-index:2}
+          button:active{transform:scale(.96)}
+          #list{gap:14px}
+          #list>*{animation:pop .3s ease both}
+          #list button{overflow:hidden;overflow-wrap:anywhere}
+          #list .row:focus{transform:scale(1.02)}
+          #list img{background:#ffffff10;border-radius:10px}
+          #list h3{animation:pop .3s ease both}
+          @keyframes pop{from{opacity:0;translate:0 14px}to{opacity:1;translate:0 0}}
+          @media(min-width:600px){body{padding:24px 4%}#list{grid-template-columns:repeat(auto-fill,minmax(150px,1fr))}}
+          @media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important}}
           </style>
           <script>
           function wv(){var m=navigator.userAgent.match(/Chrome\/(\d+)/);return 'WebView '+(m?m[1]:'?')}
@@ -668,7 +699,7 @@ jobs:
           function fail(e){$('list').replaceChildren(el('h3','লোড হয়নি। নেট দেখে আবার চেষ্টা করুন। কারণ: '+(e&&e.message||e)+' ('+wv()+')'))}
           function card(p){
             const b=el('button','','',()=>open_(p.id));
-            const i=el('img');i.loading='lazy';i.decoding='async';i.src=API+'/uploads/'+p.imageSm;
+            const i=el('img');i.loading='lazy';i.decoding='async';i.loading='lazy';i.decoding='async';i.src=API+'/uploads/'+p.imageSm;
             b.append(i,el('div',p.title));return mark(b,{type:'post',id:p.id,title:p.title,img:p.imageSm})}
           async function show(query,page){
             if(page==1)$('list').replaceChildren(el('h3','লোড হচ্ছে...'));
@@ -725,7 +756,7 @@ jobs:
           const dom=t=>new DOMParser().parseFromString(t,'text/html');
           const VIDEO=/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg|mpeg|3gp)$/i,AUDIO=/\.(mp3|m4a|aac|flac|ogg|wav|opus)$/i,PICTURE=/\.(jpg|jpeg|png|gif|webp|bmp)$/i;
           function picture(title,url){
-            push();const i=el('img');i.src=url;i.style.cssText='grid-column:1/-1;width:100%;aspect-ratio:auto;object-fit:contain;max-height:80vh';
+            push();const i=el('img');i.loading='lazy';i.decoding='async';i.src=url;i.style.cssText='grid-column:1/-1;width:100%;aspect-ratio:auto;object-fit:contain;max-height:80vh';
             $('list').replaceChildren(row('⬅ '+title,()=>back()),i);focusFirst()}
           const known={},waiting=[];let running=0;
           function limited(job){return new Promise((ok,no)=>{waiting.push(()=>job().then(ok,no));pump()})}
@@ -924,7 +955,7 @@ jobs:
           const ICC='http://10.16.100.244/';
           function iccCard(id,name,img){
             const b=el('button','','',()=>iccOpen(id,name));
-            if(img){const i=el('img');i.src=new URL(img,ICC);b.append(i)}
+            if(img){const i=el('img');i.loading='lazy';i.decoding='async';i.src=new URL(img,ICC);b.append(i)}
             b.append(el('div',name));return mark(b,{type:'icc',id:id,title:name,img:img})}
           async function iccOpen(id,name){
             try{
@@ -1109,8 +1140,9 @@ jobs:
           const rawAlive=alive;
           alive=async u=>{const h=read('a:'+u);if(h&&Date.now()-h.t<10800000)return true;const ok=await rawAlive(u);if(ok)write('a:'+u,1);return ok};
           setInterval(()=>{if(!paused)['bd.m3u'].forEach(f=>page(LISTS+f).catch(()=>{}))},1800000);
+          
           const oldServers=servers;
-          servers=function(){oldServers();$('top').append(el('button','ⓘ About','',about))};
+          servers=function(){oldServers();$('top').append(el('button','🎤 বলে খুঁজুন','',()=>App.voice()));$('top').append(el('button','ⓘ About','',about))};
           servers();circle();
           setTimeout(()=>toast('পছন্দে রাখতে OK চেপে ধরে রাখুন'),1500);
           </script>
