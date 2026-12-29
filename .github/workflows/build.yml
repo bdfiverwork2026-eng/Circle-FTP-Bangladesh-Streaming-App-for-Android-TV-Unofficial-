@@ -25,7 +25,7 @@ jobs:
           android {
               namespace 'com.ibrah.circle'
               compileSdk 36
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 13; versionName '5.0'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 14; versionName '5.1'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
           }
           dependencies { implementation 'org.videolan.android:libvlc-all:3.7.6' }
           EOF
@@ -125,7 +125,7 @@ jobs:
             <uses-permission android:name="android.permission.INTERNET"/>
             <uses-feature android:name="android.software.leanback" android:required="false"/>
             <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-            <application android:label="BDIX Server TV" android:usesCleartextTraffic="true"
+            <application android:label="BDIX Server TV" android:largeHeap="true" android:usesCleartextTraffic="true"
                 android:icon="@drawable/icon" android:banner="@drawable/banner"
                 android:theme="@android:style/Theme.Black.NoTitleBar">
               <activity android:name=".MainActivity" android:exported="true"
@@ -159,6 +159,12 @@ jobs:
                   web.getSettings().setDomStorageEnabled(true);
                   web.addJavascriptInterface(this, "App");
                   web.setWebChromeClient(new WebChromeClient());
+                  web.setWebViewClient(new WebViewClient() {
+                      public boolean onRenderProcessGone(WebView view, RenderProcessGoneDetail detail) {
+                          recreate();
+                          return true;
+                      }
+                  });
                   setContentView(web);
                   web.loadUrl("file:///android_asset/index.html");
                   web.requestFocus();
@@ -180,6 +186,8 @@ jobs:
                   return out.toString();
               }
               @JavascriptInterface public void quit() { finish(); }
+              @Override protected void onPause() { super.onPause(); web.evaluateJavascript("paused=true", null); }
+              @Override protected void onResume() { super.onResume(); web.evaluateJavascript("paused=false", null); }
               @Override public void onBackPressed() {
                   web.evaluateJavascript("back()", r -> { if (!"true".equals(r)) finish(); });
               }
@@ -217,9 +225,14 @@ jobs:
               private org.json.JSONArray list;
               private int index;
               private int scale;
-              private boolean dragging;
+              private boolean dragging, software;
               private final Handler handler = new Handler();
-              private final Runnable hide = () -> { if (player.isPlaying()) panel.setVisibility(View.GONE); };
+              private final Runnable watchdog = () -> {
+                  if (player == null || player.getTime() > 0) return;
+                  if (!software) { software = true; restart(); }
+                  else { panel.setVisibility(View.VISIBLE); status.setText(title + " সাড়া দিচ্ছে না। \"পরের\" বা \"VLC অ্যাপ\" চেষ্টা করুন।"); }
+              };
+              private final Runnable hide = () -> { if (player != null && player.isPlaying()) panel.setVisibility(View.GONE); };
               private final Runnable tick = new Runnable() {
                   @Override public void run() {
                       long t = Math.max(0, player.getTime()), len = Math.max(0, player.getLength());
@@ -274,6 +287,8 @@ jobs:
                   button(row, "অডিও", () -> tracks(true));
                   button(row, "সাবটাইটেল", () -> tracks(false));
                   button(row, "স্ক্রিন", this::nextScale);
+                  button(row, "ডিকোডার", () -> { software = !software; save(); restart();
+                      Toast.makeText(this, software ? "সফটওয়্যার ডিকোডার" : "হার্ডওয়্যার ডিকোডার", Toast.LENGTH_SHORT).show(); });
                   button(row, "VLC অ্যাপ", this::external);
                   panel.addView(row);
                   root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
@@ -297,6 +312,9 @@ jobs:
                   ArrayList<String> options = new ArrayList<>();
                   options.add("--http-reconnect");
                   vlc = new LibVLC(this, options);
+              }
+
+              private void start() {
                   player = new MediaPlayer(vlc);
                   player.setEventListener(e -> {
                       if (e.type == MediaPlayer.Event.Playing) {
@@ -304,6 +322,8 @@ jobs:
                           status.setText(title);
                           show();
                       } else if (e.type == MediaPlayer.Event.EncounteredError) {
+                          if (!software) { software = true; handler.post(this::restart); return; }
+                          handler.removeCallbacks(watchdog);
                           panel.setVisibility(View.VISIBLE);
                           if (live()) {
                               getSharedPreferences("dead", MODE_PRIVATE).edit().putLong(url, System.currentTimeMillis()).apply();
@@ -311,17 +331,35 @@ jobs:
                           } else status.setText("ভিডিও চলছে না। \"VLC অ্যাপ\" বাটন দিয়ে চেষ্টা করুন।");
                       } else if (e.type == MediaPlayer.Event.EndReached) {
                           prefs.edit().remove(url).apply();
-                          if (index + 1 < list.length()) next(); else finish();
+                          handler.post(() -> { if (index + 1 < list.length()) next(); else finish(); });
                       }
                   });
+                  player.attachViews(video, null, true, false);
+                  load();
               }
 
+              // stopping a stalled stream can take many seconds, so it happens off the screen thread
+              private void discard() {
+                  handler.removeCallbacks(watchdog);
+                  final MediaPlayer old = player;
+                  if (old == null) return;
+                  player = null;
+                  old.setEventListener(null);
+                  old.detachViews();
+                  new Thread(() -> { old.stop(); old.release(); }).start();
+              }
+
+              private void restart() {
+                  if (player == null) return;
+                  discard();
+                  start();
+                  show();
+              }
               @Override protected void onStart() {
                   super.onStart();
                   getWindow().getDecorView().setSystemUiVisibility(View.SYSTEM_UI_FLAG_HIDE_NAVIGATION
                           | View.SYSTEM_UI_FLAG_FULLSCREEN | View.SYSTEM_UI_FLAG_IMMERSIVE_STICKY);
-                  player.attachViews(video, null, true, false);
-                  load();
+                  start();
                   show();
                   handler.post(tick);
               }
@@ -335,12 +373,14 @@ jobs:
               private void load() {
                   status.setText(title);
                   Media media = new Media(vlc, Uri.parse(url.replace(" ", "%20")));
-                  media.setHWDecoderEnabled(true, false);
-                  media.addOption(":network-caching=1500");
+                  media.setHWDecoderEnabled(!software, false);
+                  media.addOption(live() ? ":network-caching=3000" : ":network-caching=1500");
                   player.setMedia(media);
                   media.release();
                   resumeAt = prefs.getLong(url, 0);
                   player.play();
+                  handler.removeCallbacks(watchdog);
+                  handler.postDelayed(watchdog, 15000);
               }
 
               private boolean live() {
@@ -348,44 +388,39 @@ jobs:
               }
 
               private void zap(int step) {
-                  player.stop();
+                  save();
                   index = (index + step + list.length()) % list.length();
                   pick();
-                  load();
-                  show();
+                  software = false;
+                  restart();
               }
 
               private void next() {
-                  player.stop();
                   index++;
                   pick();
-                  load();
+                  software = false;
+                  restart();
               }
               @Override protected void onStop() {
                   handler.removeCallbacks(tick);
                   handler.removeCallbacks(hide);
                   save();
-                  player.stop();
-                  player.detachViews();
+                  discard();
                   super.onStop();
               }
 
               @Override protected void onDestroy() {
-                  if (player != null) {
-                      player.setEventListener(null);
-                      player.release();
-                      vlc.release();
-                  }
+                  if (vlc != null) vlc.release();
                   super.onDestroy();
               }
 
               private void save() {
+                  if (player == null) return;
                   long t = player.getTime(), len = player.getLength();
                   if (len <= 0) return;
                   if (t > 15000 && t < len - 60000) prefs.edit().putLong(url, t).apply();
                   else prefs.edit().remove(url).apply();
               }
-
               private TextView text(String s) {
                   TextView v = new TextView(this);
                   v.setText(s);
@@ -471,6 +506,7 @@ jobs:
                   int k = e.getKeyCode();
                   boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
                   boolean hidden = panel.getVisibility() != View.VISIBLE;
+                  if (player == null) return super.dispatchKeyEvent(e);
                   if (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_CHANNEL_DOWN) {
                       if (down && e.getRepeatCount() == 0) zap(k == KeyEvent.KEYCODE_CHANNEL_UP ? 1 : -1);
                       return true;
@@ -502,7 +538,7 @@ jobs:
               }
 
               @Override public void onBackPressed() {
-                  if (panel.getVisibility() == View.VISIBLE && player.isPlaying()) panel.setVisibility(View.GONE);
+                  if (panel.getVisibility() == View.VISIBLE && player != null && player.isPlaying()) panel.setVisibility(View.GONE);
                   else finish();
               }
 
@@ -548,7 +584,7 @@ jobs:
           if(!Element.prototype.append)Element.prototype.append=function(){for(var i=0;i<arguments.length;i++){var n=arguments[i];this.appendChild(typeof n=='string'?document.createTextNode(n):n)}};
           if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);this.append.apply(this,arguments)};
           </script>
-          <div id="top"></div><div id="toast"></div><input id="q" placeholder="সার্চ করে Enter চাপুন"><div id="cats"></div><div id="list"></div>
+          <div id="top"></div><div id="toast"></div><input id="q" hidden placeholder="সার্চ করে Enter চাপুন"><div id="cats"></div><div id="list"></div>
           <script>
           const API='http://new.circleftp.net:5000';
           const $=id=>document.getElementById(id);
@@ -558,7 +594,7 @@ jobs:
           function fail(e){$('list').replaceChildren(el('h3','লোড হয়নি। নেট দেখে আবার চেষ্টা করুন। কারণ: '+(e&&e.message||e)+' ('+wv()+')'))}
           function card(p){
             const b=el('button','','',()=>open_(p.id));
-            const i=el('img');i.src=API+'/uploads/'+p.imageSm;
+            const i=el('img');i.loading='lazy';i.decoding='async';i.src=API+'/uploads/'+p.imageSm;
             b.append(i,el('div',p.title));return mark(b,{type:'post',id:p.id,title:p.title,img:p.imageSm})}
           async function show(query,page){
             if(page==1)$('list').replaceChildren(el('h3','লোড হচ্ছে...'));
@@ -573,6 +609,7 @@ jobs:
           }
           function push(){stack.push({nodes:[...$('list').childNodes],cats:[...$('cats').childNodes],server:server,focus:document.activeElement,y:scrollY})}
           function back(){
+            if(!$('q').hidden){$('q').blur();$('q').hidden=true;return true}
             const v=stack.pop(); if(!v){if(!atHome){home();return true}if(Date.now()-exitAt<2000)return false;exitAt=Date.now();toast('বের হতে আবার Back চাপুন');return true}
             server=v.server;$('list').replaceChildren(...v.nodes);$('cats').replaceChildren(...v.cats);
             scrollTo(0,v.y);if(v.focus&&v.focus.focus)v.focus.focus();return true}
@@ -599,8 +636,18 @@ jobs:
               focusFirst();
             }catch(e){push();fail(e)}
           }
-          async function page(url,opt){
-            const r=await fetch(url,opt);if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}
+          let paused=false;
+          const sleep=ms=>new Promise(ok=>setTimeout(ok,ms));
+          function page(url,opt,ms,max){
+            return new Promise((ok,no)=>{
+              const x=new XMLHttpRequest();
+              x.open((opt&&opt.method)||'GET',url);
+              x.timeout=ms||30000;
+              x.onprogress=e=>{if(e.loaded>(max||12000000)){x.abort();no(new Error('too big'))}};
+              x.onload=()=>x.status>=200&&x.status<300?ok(x.responseText):no(new Error('HTTP '+x.status));
+              x.onerror=()=>no(new Error('network'));
+              x.ontimeout=()=>no(new Error('timeout'));
+              x.send(opt&&opt.body)})}
           const dom=t=>new DOMParser().parseFromString(t,'text/html');
           const VIDEO=/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg|mpeg|3gp)$/i,AUDIO=/\.(mp3|m4a|aac|flac|ogg|wav|opus)$/i,PICTURE=/\.(jpg|jpeg|png|gif|webp|bmp)$/i;
           function picture(title,url){
@@ -687,11 +734,11 @@ jobs:
           let tvTab=['bd.m3u'];
           async function alive(url){
             try{
-              let t=await within(page(url));
+              let t=await page(url,null,7000,400000);
               if(t.indexOf('#EXTM3U')<0)return false;
               if(t.indexOf('#EXT-X-STREAM-INF')>=0){
                 const next=t.split('\n').map(x=>x.trim()).filter(x=>x&&x[0]!='#')[0];
-                t=await within(page(new URL(next,url).href))}
+                t=await page(new URL(next,url).href,null,7000,400000)}
               return t.indexOf('#EXTINF')>=0;
             }catch(e){return false}}
           let logoMap=null;
@@ -699,7 +746,7 @@ jobs:
             if(!logoMap)logoMap=page('https://raw.githubusercontent.com/iptv-org/database/master/data/logos.csv').then(t=>{
               const m={};t.split('\n').forEach(l=>{
                 const at=l.lastIndexOf(',http'),id=l.slice(0,l.indexOf(','));
-                if(at>0&&l.indexOf(',TRUE,')>0)m[id]=l.slice(at+1).trim()});
+                if(at>0&&/\.(bd|in)$/.test(id)&&l.indexOf(',TRUE,')>0)m[id]=l.slice(at+1).trim()});
               return m}).catch(()=>{logoMap=null;return {}});
             return logoMap}
           function paint(b,id){
@@ -713,8 +760,8 @@ jobs:
               const url='https://www.youtube.com/'+(n[2][0]=='@'?n[2]:'results?search_query='+encodeURIComponent(n[2]+' live'));
               const b=el('button','','',()=>App.open(url));b.append(el('div','▶ '+n[0]));paint(b,n[1]);return b});
             $('list').replaceChildren(info,...boxes);focusFirst()}
-          async function tv(file,only){
-            leave();server='tv';const mine_=turn;const find=$('q').value.trim().toLowerCase();if(!find||tvTab[0]!=file)$('q').value='';tvTab=[file,only];
+          async function tv(file,only,query){
+            leave();server='tv';const mine_=turn;const find=(query||'').trim().toLowerCase();$('q').value=query||'';tvTab=[file,only];
             const tab=(n,f,o)=>el('button',n,'',()=>tv(f,o));
             $('cats').replaceChildren(tab('🇧🇩 বাংলাদেশ','bd.m3u'),el('button','📰 বাংলা নিউজ','',newsTab),tab('ভারত বাংলা','in.m3u',BANGLA),tab('🇮🇳 ভারত সব','in.m3u'),tab('⚽ ফ্রি খেলা','free'),tab('খেলা আরও',CAT+'sports.m3u'),tab('খবর',CAT+'news.m3u'),
               tab('সিনেমা',CAT+'movies.m3u'),tab('কার্টুন',CAT+'kids.m3u'),tab('গান',CAT+'music.m3u'),tab('বিনোদন',CAT+'entertainment.m3u'),
@@ -722,7 +769,8 @@ jobs:
             const info=el('h3','চ্যানেল খোঁজা হচ্ছে...');info.style.gridColumn='1/-1';$('list').replaceChildren(info);
             let all;
             try{all=parseList(file=='free'?FREE:await page(file.indexOf('http')==0?file:LISTS+file),only)}catch(e){fail(e);return}
-            if($('q').value)all=all.filter(c=>c.name.toLowerCase().indexOf($('q').value.trim().toLowerCase())>=0);
+            if(find)all=all.filter(c=>c.name.toLowerCase().indexOf(find)>=0);
+            if(!all.length){info.textContent='এই নামে কোনো চ্যানেল নেই';return}
             if(mine_!=turn)return;
             const bad=(App.dead?App.dead():'').split('\n'),good=[];let at=0,checked=0;
             const more=el('button','আরও চ্যানেল খুঁজুন','row',()=>{more.remove();batch()});
@@ -739,9 +787,9 @@ jobs:
                   return}
               }}
             async function batch(){
-              const part=all.slice(at,at+80);at+=part.length;let i=0;
-              const worker=async()=>{while(i<part.length&&mine_==turn){await one(part[i++]);checked++;info.textContent=good.length+'টা চ্যানেল চালু ('+checked+'/'+all.length+' পরীক্ষা হয়েছে)'}};
-              await Promise.all([1,2,3,4,5,6,7,8].map(worker));
+              const part=all.slice(at,at+40);at+=part.length;let i=0;
+              const worker=async()=>{while(i<part.length&&mine_==turn){if(paused){await sleep(1000);continue}await one(part[i++]);checked++;info.textContent=good.length+'টা চ্যানেল চালু ('+checked+'/'+all.length+' পরীক্ষা হয়েছে)'}};
+              await Promise.all([1,2,3,4].map(worker));
               if(mine_==turn&&at<all.length)$('list').append(more)}
             batch()}
           let turn=0;
@@ -789,9 +837,12 @@ jobs:
             push();$('list').replaceChildren(el('h3','লোড হচ্ছে...'));
             try{
               const items=entries(url,await page(url));
-          const f=el('input');f.placeholder='এই ফোল্ডারে খুঁজুন';
+              const f=el('input');f.placeholder='এই ফোল্ডারে খুঁজুন';f.hidden=true;
               f.oninput=()=>items.forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(f.value.toLowerCase()));
-              $('list').replaceChildren(el('h3',items.length?'ফোল্ডার':'কিছু পাওয়া যায়নি'),f,...items);prune(items);
+              const find=row('🔍 এই ফোল্ডারে খুঁজুন',()=>{f.hidden=false;f.focus()});
+              f.onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();f.blur();f.hidden=!f.value;const n=items.filter(b=>!b.hidden)[0];if(n)n.focus()}};
+              f.onblur=()=>{if(!f.value)f.hidden=true};
+              $('list').replaceChildren(el('h3',items.length?'ফোল্ডার':'কিছু পাওয়া যায়নি'),find,f,...items);prune(items);
               focusFirst();
             }catch(e){fail(e)}
           }
@@ -856,8 +907,10 @@ jobs:
             focusFirst()}
           function servers(){
             const b=(n,f)=>el('button',n,'',f);
-            $('top').replaceChildren(b('⬅',()=>back()),b('🏠 হোম',home),b('📺 টিভি',()=>tv('bd.m3u')),b('★ পছন্দ',favorites),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖',()=>App.quit()))}
-          $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();if(server=='tv'){tv(tvTab[0],tvTab[1]);return}stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
+            $('top').replaceChildren(b('⬅',()=>back()),b('🏠 হোম',home),b('🔍',openSearch),b('📺 টিভি',()=>tv('bd.m3u')),b('★ পছন্দ',favorites),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖',()=>App.quit()))}
+          function openSearch(){const q=$('q');q.hidden=false;q.focus()}
+          $('q').onblur=()=>{$('q').hidden=true};
+          $('q').onkeydown=e=>{if(e.key=='Enter'){e.preventDefault();$('q').blur();if(server=='tv'){tv(tvTab[0],tvTab[1],$('q').value);return}stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
           let toastTimer;
           function toast(t){const d=$('toast');d.textContent=t;d.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>d.style.display='none',2000)}
           const favKey=x=>x.type+':'+(x.url||x.id);
@@ -893,7 +946,7 @@ jobs:
           document.addEventListener('contextmenu',e=>{
             const b=e.target.closest?e.target.closest('button[data-fav]'):null;
             if(b){e.preventDefault();toggleFav(b)}});
-          let wantX=null;
+          let wantX=null,movedAt=0;
           function rows(){
             const out=[];let top=null;
             Array.from(document.querySelectorAll('button,input')).filter(n=>n.offsetParent).forEach(n=>{
@@ -904,6 +957,8 @@ jobs:
           const mid=n=>{const r=n.getBoundingClientRect();return r.left+r.width/2};
           document.addEventListener('keydown',e=>{
             const k=e.key,side=k=='ArrowLeft'||k=='ArrowRight';
+            if(e.repeat&&Date.now()-movedAt<110){e.preventDefault();return}
+            movedAt=Date.now();
             if(!side&&k!='ArrowUp'&&k!='ArrowDown')return;
             const cur=document.activeElement;
             if(side&&cur.tagName=='INPUT')return;
