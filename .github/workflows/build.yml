@@ -144,6 +144,9 @@ jobs:
           EOF
           cat > app/src/main/java/com/ibrah/circle/MainActivity.java <<'EOF'
           package com.ibrah.circle;
+          import android.content.Intent;
+          import android.net.Uri;
+          import android.widget.Toast;
           import android.app.Activity;
           import android.content.Intent;
           import android.os.Bundle;
