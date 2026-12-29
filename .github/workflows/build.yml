@@ -25,7 +25,7 @@ jobs:
           android {
               namespace 'com.ibrah.circle'
               compileSdk 36
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 12; versionName '4.2'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 13; versionName '5.0'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
           }
           dependencies { implementation 'org.videolan.android:libvlc-all:3.7.6' }
           EOF
@@ -277,7 +277,21 @@ jobs:
                   button(row, "VLC অ্যাপ", this::external);
                   panel.addView(row);
                   root.addView(panel, new FrameLayout.LayoutParams(-1, -2, Gravity.BOTTOM));
-                  root.setOnClickListener(v -> { if (panel.getVisibility() == View.VISIBLE) panel.setVisibility(View.GONE); else show(); });
+                  final GestureDetector taps = new GestureDetector(this, new GestureDetector.SimpleOnGestureListener() {
+                      @Override public boolean onDown(MotionEvent e) { return true; }
+                      @Override public boolean onSingleTapConfirmed(MotionEvent e) {
+                          if (panel.getVisibility() == View.VISIBLE) panel.setVisibility(View.GONE); else show();
+                          return true;
+                      }
+                      @Override public boolean onDoubleTap(MotionEvent e) {
+                          int width = getWindow().getDecorView().getWidth();
+                          if (e.getX() < width / 3) seek(-10000);
+                          else if (e.getX() > width * 2 / 3) seek(10000);
+                          else toggle();
+                          return true;
+                      }
+                  });
+                  root.setOnTouchListener((v, e) -> taps.onTouchEvent(e));
                   setContentView(root);
 
                   ArrayList<String> options = new ArrayList<>();
@@ -505,15 +519,26 @@ jobs:
           button,input{font-size:16px;color:#eee;background:#1a2233;border:3px solid transparent;border-radius:10px;padding:10px}
           :focus{border-color:#0df!important;outline:0}
           input{width:100%;box-sizing:border-box}
-          #top,#cats,#list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px;margin:10px 0}
-          @media(min-width:600px){#top,#cats,#list{grid-template-columns:repeat(4,minmax(0,1fr))}}
-          @media(min-width:900px){#top,#cats,#list{grid-template-columns:repeat(6,minmax(0,1fr))}}
+          #list{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:10px;margin:10px 0}
+          #top,#cats{gap:8px}
+          @media(min-width:600px){#list{grid-template-columns:repeat(4,minmax(0,1fr))}}
+          @media(min-width:900px){#list{grid-template-columns:repeat(6,minmax(0,1fr))}}
           button{min-width:0;word-wrap:break-word}
           #list input{grid-column:1/-1}
           #list img.logo{height:72px;aspect-ratio:auto;object-fit:contain;background:#9aa3b5;margin-bottom:4px}
           #list img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
           #list .row{grid-column:1/-1;text-align:left}
           h3{grid-column:1/-1;margin:10px 0 0}
+          #top,#cats{display:flex;flex-wrap:nowrap;overflow-x:auto;margin:0 0 6px;padding:4px}
+          #top button,#cats button{flex:0 0 auto;white-space:nowrap;border-radius:24px;padding:9px 16px}
+          #top{position:relative}
+          button:focus{background:#24406b;transform:scale(1.03)}
+          #list button{overflow:hidden}
+          #list button div{margin-top:4px;line-height:1.3;max-height:2.6em;overflow:hidden}
+          #list img:not(.logo){background:#141b29;min-height:60px}
+          h3{font-size:16px;color:#8fd8ff}
+          .fav::after{content:' ★';color:#ffc400}
+          #toast{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);background:#24406b;padding:10px 18px;border-radius:24px;display:none;z-index:9}
           </style>
           <script>
           function wv(){var m=navigator.userAgent.match(/Chrome\/(\d+)/);return 'WebView '+(m?m[1]:'?')}
@@ -523,7 +548,7 @@ jobs:
           if(!Element.prototype.append)Element.prototype.append=function(){for(var i=0;i<arguments.length;i++){var n=arguments[i];this.appendChild(typeof n=='string'?document.createTextNode(n):n)}};
           if(!Element.prototype.replaceChildren)Element.prototype.replaceChildren=function(){while(this.firstChild)this.removeChild(this.firstChild);this.append.apply(this,arguments)};
           </script>
-          <div id="top"></div><input id="q" placeholder="সার্চ করে Enter চাপুন"><div id="cats"></div><div id="list"></div>
+          <div id="top"></div><div id="toast"></div><input id="q" placeholder="সার্চ করে Enter চাপুন"><div id="cats"></div><div id="list"></div>
           <script>
           const API='http://new.circleftp.net:5000';
           const $=id=>document.getElementById(id);
@@ -534,7 +559,7 @@ jobs:
           function card(p){
             const b=el('button','','',()=>open_(p.id));
             const i=el('img');i.src=API+'/uploads/'+p.imageSm;
-            b.append(i,el('div',p.title));return b}
+            b.append(i,el('div',p.title));return mark(b,{type:'post',id:p.id,title:p.title,img:p.imageSm})}
           async function show(query,page){
             if(page==1)$('list').replaceChildren(el('h3','লোড হচ্ছে...'));
             try{
@@ -548,7 +573,7 @@ jobs:
           }
           function push(){stack.push({nodes:[...$('list').childNodes],cats:[...$('cats').childNodes],server:server,focus:document.activeElement,y:scrollY})}
           function back(){
-            const v=stack.pop(); if(!v){if(atHome)return false;home();return true}
+            const v=stack.pop(); if(!v){if(!atHome){home();return true}if(Date.now()-exitAt<2000)return false;exitAt=Date.now();toast('বের হতে আবার Back চাপুন');return true}
             server=v.server;$('list').replaceChildren(...v.nodes);$('cats').replaceChildren(...v.cats);
             scrollTo(0,v.y);if(v.focus&&v.focus.focus)v.focus.focus();return true}
           function row(name,click){return el('button',name,'row',click)}
@@ -558,13 +583,14 @@ jobs:
             if(!x.live)try{localStorage.setItem('recent',JSON.stringify([x].concat(store('recent').filter(r=>r.url!=x.url)).slice(0,30)))}catch(e){}
             const from=Math.max(0,i-50);
             App.play(JSON.stringify(list.slice(from,from+300)),i-from)}
-          function videoRow(list,i){return row('▶ '+list[i].title,()=>play(list,i))}
+          function videoRow(list,i){return mark(row('▶ '+list[i].title,()=>play(list,i)),{type:'video',title:list[i].title,url:list[i].url})}
           function focusFirst(){scrollTo(0,0);const f=$('list').querySelector('button');if(f)f.focus()}
           async function open_(id){
             try{
               const d=await get('/api/posts/'+id);
               push();
               $('list').replaceChildren(el('h3',d.title));
+                const star=mark(row('★ পছন্দে রাখুন / সরান',()=>toggleFav(star)),{type:'post',id:id,title:d.title,img:d.imageSm});$('list').append(star);
               const eps=[];const add=(name,url)=>{eps.push({title:name,url:url});$('list').append(videoRow(eps,eps.length-1))};
               if(typeof d.content=='string')add(d.title,d.content);
               else d.content.forEach((s,n)=>{
@@ -707,7 +733,7 @@ jobs:
                 if(await alive(u)){
                   if(mine_!=turn)return;
                   const item={title:c.name,url:u,live:1};good.push(item);
-                  const b=el('button','','',()=>play(good,good.indexOf(item)));b.append(el('div','📺 '+c.name));paint(b,c.id);
+                  const b=el('button','','',()=>play(good,good.indexOf(item)));b.append(el('div','📺 '+c.name));paint(b,c.id);mark(b,{type:'tv',title:c.name,url:u});
                                     $('list').insertBefore(b,more.parentNode?more:null);
                   if(good.length==1&&document.activeElement==document.body)b.focus();
                   return}
@@ -773,7 +799,7 @@ jobs:
           function iccCard(id,name,img){
             const b=el('button','','',()=>iccOpen(id,name));
             if(img){const i=el('img');i.src=new URL(img,ICC);b.append(i)}
-            b.append(el('div',name));return b}
+            b.append(el('div',name));return mark(b,{type:'icc',id:id,title:name,img:img})}
           async function iccOpen(id,name){
             try{
               const d=dom(await page(ICC+'player.php?play='+id));
@@ -830,8 +856,43 @@ jobs:
             focusFirst()}
           function servers(){
             const b=(n,f)=>el('button',n,'',f);
-            $('top').replaceChildren(b('⬅ Back',()=>back()),b('🏠 হোম',home),b('📺 টিভি',()=>tv('bd.m3u')),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖ Quit',()=>App.quit()))}
+            $('top').replaceChildren(b('⬅',()=>back()),b('🏠 হোম',home),b('📺 টিভি',()=>tv('bd.m3u')),b('★ পছন্দ',favorites),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖',()=>App.quit()))}
           $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();if(server=='tv'){tv(tvTab[0],tvTab[1]);return}stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
+          let toastTimer;
+          function toast(t){const d=$('toast');d.textContent=t;d.style.display='block';clearTimeout(toastTimer);toastTimer=setTimeout(()=>d.style.display='none',2000)}
+          const favKey=x=>x.type+':'+(x.url||x.id);
+          function mark(b,x){
+            b.dataset.fav=JSON.stringify(x);
+            if(store('fav').some(f=>favKey(f)==favKey(x)))b.classList.add('fav');
+            return b}
+          function toggleFav(b){
+            const x=JSON.parse(b.dataset.fav),all=store('fav'),had=all.some(f=>favKey(f)==favKey(x));
+            const next=had?all.filter(f=>favKey(f)!=favKey(x)):[x].concat(all).slice(0,200);
+            try{localStorage.setItem('fav',JSON.stringify(next))}catch(e){return}
+            b.classList.toggle('fav',!had);toast(had?'পছন্দ থেকে সরানো হলো':'★ পছন্দে রাখা হলো')}
+          function favorites(){
+            leave();server='folder';
+            const all=store('fav');
+            const boxes=all.map(x=>{
+              if(x.type=='post')return card({id:x.id,title:x.title,imageSm:x.img});
+              if(x.type=='icc')return iccCard(x.id,x.title,x.img);
+              if(x.type=='tv')return mark(el('button','📺 '+x.title,'',()=>play([{title:x.title,url:x.url,live:1}],0)),x);
+              return videoRow([{title:x.title,url:x.url}],0)});
+            $('list').replaceChildren(el('h3',all.length?'পছন্দের তালিকা':'এখনো কিছু রাখা হয়নি। যেকোনো মুভি বা চ্যানেলে OK চেপে ধরে রাখুন।'),...boxes);
+            focusFirst()}
+          let held=null,heldAt=0,heldDone=false,exitAt=0;
+          document.addEventListener('keydown',e=>{
+            const b=document.activeElement;
+            if(e.key!='Enter'||!b||!b.dataset||!b.dataset.fav)return;
+            e.preventDefault();
+            if(!e.repeat){held=b;heldAt=Date.now();heldDone=false}
+            else if(held==b&&!heldDone&&Date.now()-heldAt>600){heldDone=true;toggleFav(b)}});
+          document.addEventListener('keyup',e=>{
+            if(e.key!='Enter'||!held)return;
+            const b=held;held=null;if(!heldDone&&document.activeElement==b)b.click()});
+          document.addEventListener('contextmenu',e=>{
+            const b=e.target.closest?e.target.closest('button[data-fav]'):null;
+            if(b){e.preventDefault();toggleFav(b)}});
           let wantX=null;
           function rows(){
             const out=[];let top=null;
@@ -858,6 +919,7 @@ jobs:
             if(next){next.focus();if(g[0]&&g[0].indexOf(next)>=0)scrollTo(0,0);else next.scrollIntoView(false)}
           });
           servers();circle();
+          setTimeout(()=>toast('পছন্দে রাখতে OK চেপে ধরে রাখুন'),1500);
           </script>
           EOF
       - run: gradle assembleDebug
