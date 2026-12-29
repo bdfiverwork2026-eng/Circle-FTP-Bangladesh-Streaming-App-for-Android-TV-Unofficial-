@@ -25,7 +25,7 @@ jobs:
           android {
               namespace 'com.ibrah.circle'
               compileSdk 36
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 10; versionName '4.0'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 12; versionName '4.2'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
           }
           dependencies { implementation 'org.videolan.android:libvlc-all:3.7.6' }
           EOF
@@ -166,6 +166,12 @@ jobs:
               @JavascriptInterface public void play(final String list, final int index) {
                   runOnUiThread(() -> startActivity(new Intent(this, PlayerActivity.class)
                           .putExtra("list", list).putExtra("index", index)));
+              }
+              @JavascriptInterface public void open(final String url) {
+              runOnUiThread(() -> {
+                      try { startActivity(new Intent(Intent.ACTION_VIEW, android.net.Uri.parse(url))); }
+                      catch (Exception e) { android.widget.Toast.makeText(this, "YouTube বা ব্রাউজার নেই", android.widget.Toast.LENGTH_LONG).show(); }
+                  });
               }
               @JavascriptInterface public String dead() {
                   StringBuilder out = new StringBuilder();
@@ -504,6 +510,7 @@ jobs:
           @media(min-width:900px){#top,#cats,#list{grid-template-columns:repeat(6,minmax(0,1fr))}}
           button{min-width:0;word-wrap:break-word}
           #list input{grid-column:1/-1}
+          #list img.logo{height:72px;aspect-ratio:auto;object-fit:contain;background:#9aa3b5;margin-bottom:4px}
           #list img{width:100%;aspect-ratio:2/3;object-fit:cover;border-radius:6px}
           #list .row{grid-column:1/-1;text-align:left}
           h3{grid-column:1/-1;margin:10px 0 0}
@@ -595,18 +602,63 @@ jobs:
           const LISTS='https://raw.githubusercontent.com/iptv-org/iptv/master/streams/';
           const BANGLA=/bangla|bengali|jalsha|aakash aath|sananda|abp ananda|zee 24 ghanta|kolkata|rupashi|ruposhi|sangeet bangla/i;
           function parseList(text,only){
-            const byName={},out=[];let name=null,skip=false;
+            const byName={},out=[];let name=null,skip=false,id='';
             text.split('\n').forEach(line=>{
               line=line.trim();
-              if(line.indexOf('#EXTINF')==0){name=line.slice(line.lastIndexOf(',')+1).replace(/\s*[\(\[].*$/,'').trim();skip=/group-title="XXX/i.test(line)}
+              if(line.indexOf('#EXTINF')==0){name=line.slice(line.lastIndexOf(',')+1).replace(/\s*[\(\[].*$/,'').trim();skip=/group-title="XXX/i.test(line);id=((line.match(/tvg-id="([^"@]*)/)||[])[1])||''}
               else if(line.indexOf('#EXTVLCOPT')==0)skip=true;
               else if(line&&line[0]!='#'&&name){
                 if(!skip&&line.indexOf('.m3u8')>0&&(!only||only.test(name))){
-                  if(!byName[name])out.push(byName[name]={name:name,urls:[]});
+                  if(!byName[name])out.push(byName[name]={name:name,id:id,urls:[]});
                   byName[name].urls.push(line)}
                 name=null}
             });
             return out}
+          const FREE=`
+          #EXTM3U
+          #EXTINF:-1,Real Madrid TV
+          https://rmtv.akamaized.net/hls/live/2043154/rmtv-en-web/master.m3u8
+          #EXTINF:-1,Red Bull TV
+          http://rbmn-live.akamaized.net/hls/live/590964/BoRB-AT/master_3360.m3u8
+          #EXTINF:-1,beIN Sports Xtra Español
+          https://bein-esp-xumo.amagi.tv/playlist.m3u8
+          #EXTINF:-1,beIN Sports Ñ
+          https://amg01334-beinsportsllc-beinxtraesp-localnow-aekzc.amagi.tv/playlist.m3u8
+          #EXTINF:-1,Caze TV
+          https://dfr80qz435crc.cloudfront.net/MNOP/Amagi/Caze/Caze_TV_BR/Caze_TV.m3u8
+          #EXTINF:-1,DAZN Combat
+          https://dazn-combat-rakuten.amagi.tv/hls/amagi_hls_data_rakutenAA-dazn-combat-rakuten/CDN/master.m3u8
+          #EXTINF:-1,TVRI Sport
+          https://ott-balancer.tvri.go.id/live/eds/SportHD/hls/SportHD-avc1_1500000=10003-mp4a_96000=20002.m3u8
+          #EXTINF:-1,NBC Team USA
+          https://amg01416-amg01416c4-firetv-us-4522.playouts.now.amagi.tv/playlist.m3u8
+          #EXTINF:-1,Choppertown
+          https://7d8dc76d676946ec8d372d4ed7b22333.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-11-CHOPPERTOWN-SPORTSTRIBAL/mt/sportstribaltv/11/hls/master/playlist.m3u8
+          #EXTINF:-1,Cricket Gold
+          https://d1nj4u39ja4cn0.cloudfront.net/v1/master/9d062541f2ff39b5c0f48b743c6411d25f62fc25/FLS-MuxIP-CricketGold/418.m3u8
+          #EXTINF:-1,Field & Stream
+          https://3100d8a6ad764beb9da3c6ebf285ba1b.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-600-OUTDOORAMERICA-FREELIVESPORTS/mt/freelivesports/600/hls/master/playlist.m3u8
+          #EXTINF:-1,Fight Network
+          https://amg00966-amg00966c10-amgplt0201.playout.now3.amagi.tv/playlist/amg00966-amg00966c10-amgplt0201/playlist.m3u8
+          #EXTINF:-1,Fuel TV
+          https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg01074-fueltv-fueltvemeaen-sportstribal/playlist.m3u8
+          #EXTINF:-1,GCTV
+          https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg00585-sportstribaltv-gctv-sportstribal/playlist.m3u8
+          #EXTINF:-1,GoPro
+          https://3a1b4d927c02473b806350cc162d271f.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-891-GOPRO-FREELIVESPORTS/mt/freelivesports/891/hls/master/playlist.m3u8
+          #EXTINF:-1,H2O TV
+          https://1261a78709344810a5b834d397509879.mediatailor.us-west-2.amazonaws.com/v1/master/ba62fe743df0fe93366eba3a257d792884136c7f/LINEAR-738-H2OTV-SPORTSTRIBALTV/mt/sportstribaltv/738/hls/master/playlist.m3u8
+          #EXTINF:-1,Hard Knocks
+          https://d3uyzhwvmemdyf.cloudfront.net/v1/master/9d062541f2ff39b5c0f48b743c6411d25f62fc25/HardKnocks-SportsTribalV2/121.m3u8
+          #EXTINF:-1,Harlem Globetrotters
+          https://32d0f0785a2a46d28117199f63ad73ea.mediatailor.us-east-1.amazonaws.com/v1/master/44f73ba4d03e9607dcd9bebdcb8494d86964f1d8/SportsTribal-eu_TheHarlemGlobeTrotters/playlist.m3u8
+          #EXTINF:-1,Horse & Country
+          https://hncfree-sportstribal.amagi.tv/hls/amagi_hls_data_sportstri-hncfree-sportstribal/CDN/playlist.m3u8
+          #EXTINF:-1,MTR Sports
+          https://cdn-uw2-prod.tsv2.amagi.tv/linear/amg02873-kravemedia-mtrspt1-distrotv/playlist.m3u8
+          `;
+          const CAT='https://iptv-org.github.io/iptv/categories/';
+          let tvTab=['bd.m3u'];
           async function alive(url){
             try{
               let t=await within(page(url));
@@ -616,13 +668,35 @@ jobs:
                 t=await within(page(new URL(next,url).href))}
               return t.indexOf('#EXTINF')>=0;
             }catch(e){return false}}
+          let logoMap=null;
+          function logos(){
+            if(!logoMap)logoMap=page('https://raw.githubusercontent.com/iptv-org/database/master/data/logos.csv').then(t=>{
+              const m={};t.split('\n').forEach(l=>{
+                const at=l.lastIndexOf(',http'),id=l.slice(0,l.indexOf(','));
+                if(at>0&&l.indexOf(',TRUE,')>0)m[id]=l.slice(at+1).trim()});
+              return m}).catch(()=>{logoMap=null;return {}});
+            return logoMap}
+          function paint(b,id){
+            if(id)logos().then(m=>{if(!m[id])return;const i=el('img','','logo');i.onerror=()=>i.remove();i.src=m[id];b.insertBefore(i,b.firstChild)})}
+          const NEWS=[['সময় টিভি','SomoyNewsTV.bd','@somoynews360/live'],['যমুনা টিভি','JamunaTV.bd','@JamunaTVbd/live'],['নিউজ ২৪','News24.bd','@NEWS24TV/live'],['ATN নিউজ','ATNNews.bd','@atnnewsltd/live'],
+            ['একাত্তর টিভি','EkattorTV.bd','Ekattor TV'],['ইন্ডিপেন্ডেন্ট টিভি','IndependentTV.bd','Independent Television'],['চ্যানেল ২৪','Channel24.bd','Channel 24'],['DBC নিউজ','DBCNews.bd','DBC News']];
+          function newsTab(){
+            leave();server='tv';tvTab=['bd.m3u'];
+            const info=el('h3','বাংলা নিউজ লাইভ (YouTube অ্যাপে খুলবে)');info.style.gridColumn='1/-1';
+            const boxes=NEWS.map(n=>{
+              const url='https://www.youtube.com/'+(n[2][0]=='@'?n[2]:'results?search_query='+encodeURIComponent(n[2]+' live'));
+              const b=el('button','','',()=>App.open(url));b.append(el('div','▶ '+n[0]));paint(b,n[1]);return b});
+            $('list').replaceChildren(info,...boxes);focusFirst()}
           async function tv(file,only){
-            leave();server='tv';const mine_=turn;
+            leave();server='tv';const mine_=turn;const find=$('q').value.trim().toLowerCase();if(!find||tvTab[0]!=file)$('q').value='';tvTab=[file,only];
             const tab=(n,f,o)=>el('button',n,'',()=>tv(f,o));
-            $('cats').replaceChildren(tab('🇧🇩 বাংলাদেশ','bd.m3u'),tab('ভারত বাংলা','in.m3u',BANGLA),tab('🇮🇳 ভারত সব','in.m3u'));
+            $('cats').replaceChildren(tab('🇧🇩 বাংলাদেশ','bd.m3u'),el('button','📰 বাংলা নিউজ','',newsTab),tab('ভারত বাংলা','in.m3u',BANGLA),tab('🇮🇳 ভারত সব','in.m3u'),tab('⚽ ফ্রি খেলা','free'),tab('খেলা আরও',CAT+'sports.m3u'),tab('খবর',CAT+'news.m3u'),
+              tab('সিনেমা',CAT+'movies.m3u'),tab('কার্টুন',CAT+'kids.m3u'),tab('গান',CAT+'music.m3u'),tab('বিনোদন',CAT+'entertainment.m3u'),
+              tab('🌍 সব চ্যানেল','https://iptv-org.github.io/iptv/index.m3u'));
             const info=el('h3','চ্যানেল খোঁজা হচ্ছে...');info.style.gridColumn='1/-1';$('list').replaceChildren(info);
             let all;
-            try{all=parseList(await page(LISTS+file),only)}catch(e){fail(e);return}
+            try{all=parseList(file=='free'?FREE:await page(file.indexOf('http')==0?file:LISTS+file),only)}catch(e){fail(e);return}
+            if($('q').value)all=all.filter(c=>c.name.toLowerCase().indexOf($('q').value.trim().toLowerCase())>=0);
             if(mine_!=turn)return;
             const bad=(App.dead?App.dead():'').split('\n'),good=[];let at=0,checked=0;
             const more=el('button','আরও চ্যানেল খুঁজুন','row',()=>{more.remove();batch()});
@@ -633,9 +707,8 @@ jobs:
                 if(await alive(u)){
                   if(mine_!=turn)return;
                   const item={title:c.name,url:u,live:1};good.push(item);
-                  const b=el('button','📺 '+c.name,'',()=>play(good,good.indexOf(item)));
-                  b.hidden=c.name.toLowerCase().indexOf($('q').value.toLowerCase())<0;
-                  $('list').insertBefore(b,more.parentNode?more:null);
+                  const b=el('button','','',()=>play(good,good.indexOf(item)));b.append(el('div','📺 '+c.name));paint(b,c.id);
+                                    $('list').insertBefore(b,more.parentNode?more:null);
                   if(good.length==1&&document.activeElement==document.body)b.focus();
                   return}
               }}
@@ -758,7 +831,7 @@ jobs:
           function servers(){
             const b=(n,f)=>el('button',n,'',f);
             $('top').replaceChildren(b('⬅ Back',()=>back()),b('🏠 হোম',home),b('📺 টিভি',()=>tv('bd.m3u')),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖ Quit',()=>App.quit()))}
-          $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();if(server=='tv'){const w=$('q').value.toLowerCase();$('list').querySelectorAll('button:not(.row)').forEach(b=>b.hidden=b.textContent.toLowerCase().indexOf(w)<0);return}stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
+          $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();if(server=='tv'){tv(tvTab[0],tvTab[1]);return}stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
           let wantX=null;
           function rows(){
             const out=[];let top=null;
