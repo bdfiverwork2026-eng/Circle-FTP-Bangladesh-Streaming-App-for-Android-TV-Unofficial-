@@ -25,17 +25,108 @@ jobs:
           android {
               namespace 'com.ibrah.circle'
               compileSdk 36
-              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 9; versionName '3.2'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
+              defaultConfig { applicationId 'com.ibrah.circle'; minSdk 21; targetSdk 34; versionCode 10; versionName '4.0'; ndk { abiFilters 'armeabi-v7a', 'arm64-v8a' } }
           }
           dependencies { implementation 'org.videolan.android:libvlc-all:3.7.6' }
+          EOF
+          mkdir -p app/src/main/res/drawable-xxxhdpi app/src/main/res/drawable-xhdpi
+          base64 -d > app/src/main/res/drawable-xxxhdpi/icon.png <<'EOF'
+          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
+          ArqZ7yDMQ6cAAAAASUVORK5CYII=
+          EOF
+          base64 -d > app/src/main/res/drawable-xhdpi/banner.png <<'EOF'
+          iVBORw0KGgoAAAANSUhEUgAAAUAAAAC0CAMAAADSOgUjAAAAwFBMVEUfn1+UVyEgIysq74AA8f9j
+          Z3O7vcILLUAmzHAYa0p9gYve3+GeoajKciBmPyMYWT4NFCYA1/X9/f0JCBoA4v79iR4OIjMAyecI
+          DSEJRVoDpsECttEKN0wGd48oKzjq6uwn2ndWW2cFi6QIWW9LUF2SlZ3/kR0El7GEiJEDory+wMUH
+          YnlGS1nExsrV19oyOEcHbIMFg5ynqbAo5Ht1eYNlaXQ8QlAJTGKYm6O0ZyBzRyJNMyO0trzYeR8U
+          RjoBwd2xgWh1AAAAQHRSTlP/////////////////////////////////////////////////////
+          ////////////////////////////////73leyQAACjFJREFUeNrtnXl/2jgTgOmZtN3dV8648h0C
+          JOtQjgA5t5ttvv+3eiVZkmV8Aob1wswf/dmWcfDDzGg0kqY9grKT9BABAkSACBABoiBABIgAESAK
+          AkSACBABoiBABIgAESAKAkSACBABoiBABIgAESAKAkSACBABoiBABIgAESAKAkSACBAB1gogwN3E
+          AwS4i/4N7REgwF34WadCsLcH18b5WZY9AQSYQxNSaMjPsjwEmOdnBcRtyC9EEy7gZ9l1BE+M3yYA
+          Ob9agqfGbyMNpIFdR/Dk+G1mwqSO4Onx26wTcWsIniC/DcOYaoKnyG/TQLqK4Eny23goV07wNPlt
+          PhYuI3ii/LZIJhQTPFV+22RjigieLL+t0ll5gqfLb7t84DrBNvhBRirayj9r3mp+2/IP/msJ1SzB
+          VvRveq1l+nRHXfOF766T1umUN5F1GJe8eXr9xL+YvPUp9S6uaGaf7VRG2iTYBj/38iIj/dnNk34c
+          vGTa5p9vr83MLnxKrs/YNZjKm6bpDfPkygt0KqWfEmxF/9YBcllRqUZwk2ubP6QIYZBc+8yvwFd5
+          g269WbvQlTkRRdBvpf8oAqjfuQAga7yDNYA/xAV3llE4rZJP0LVJJUnQaqX/LQR4cQPlAC8uBlAE
+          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
           EOF
           cat > app/src/main/AndroidManifest.xml <<'EOF'
           <manifest xmlns:android="http://schemas.android.com/apk/res/android">
             <uses-permission android:name="android.permission.INTERNET"/>
             <uses-feature android:name="android.software.leanback" android:required="false"/>
             <uses-feature android:name="android.hardware.touchscreen" android:required="false"/>
-            <application android:label="Circle VLC" android:usesCleartextTraffic="true"
-                android:icon="@android:drawable/ic_media_play" android:banner="@android:drawable/ic_media_play"
+            <application android:label="BDIX Server TV" android:usesCleartextTraffic="true"
+                android:icon="@drawable/icon" android:banner="@drawable/banner"
                 android:theme="@android:style/Theme.Black.NoTitleBar">
               <activity android:name=".MainActivity" android:exported="true"
                   android:configChanges="orientation|screenSize|keyboardHidden">
@@ -75,6 +166,12 @@ jobs:
               @JavascriptInterface public void play(final String list, final int index) {
                   runOnUiThread(() -> startActivity(new Intent(this, PlayerActivity.class)
                           .putExtra("list", list).putExtra("index", index)));
+              }
+              @JavascriptInterface public String dead() {
+                  StringBuilder out = new StringBuilder();
+                  for (java.util.Map.Entry<String, ?> e : getSharedPreferences("dead", MODE_PRIVATE).getAll().entrySet())
+                      if (System.currentTimeMillis() - (Long) e.getValue() < 6 * 3600000L) out.append(e.getKey()).append('\n');
+                  return out.toString();
               }
               @JavascriptInterface public void quit() { finish(); }
               @Override public void onBackPressed() {
@@ -187,8 +284,11 @@ jobs:
                           status.setText(title);
                           show();
                       } else if (e.type == MediaPlayer.Event.EncounteredError) {
-                          status.setText("ভিডিও চলছে না। \"VLC অ্যাপ\" বাটন দিয়ে চেষ্টা করুন।");
                           panel.setVisibility(View.VISIBLE);
+                          if (live()) {
+                              getSharedPreferences("dead", MODE_PRIVATE).edit().putLong(url, System.currentTimeMillis()).apply();
+                              status.setText(title + " চলছে না। অন্য চ্যানেল বেছে নিন বা \"পরের\" চাপুন।");
+                          } else status.setText("ভিডিও চলছে না। \"VLC অ্যাপ\" বাটন দিয়ে চেষ্টা করুন।");
                       } else if (e.type == MediaPlayer.Event.EndReached) {
                           prefs.edit().remove(url).apply();
                           if (index + 1 < list.length()) next(); else finish();
@@ -221,6 +321,18 @@ jobs:
                   media.release();
                   resumeAt = prefs.getLong(url, 0);
                   player.play();
+              }
+
+              private boolean live() {
+                  return list.optJSONObject(index).optInt("live") == 1;
+              }
+
+              private void zap(int step) {
+                  player.stop();
+                  index = (index + step + list.length()) % list.length();
+                  pick();
+                  load();
+                  show();
               }
 
               private void next() {
@@ -339,6 +451,10 @@ jobs:
                   int k = e.getKeyCode();
                   boolean down = e.getAction() == KeyEvent.ACTION_DOWN;
                   boolean hidden = panel.getVisibility() != View.VISIBLE;
+                  if (k == KeyEvent.KEYCODE_CHANNEL_UP || k == KeyEvent.KEYCODE_CHANNEL_DOWN) {
+                      if (down && e.getRepeatCount() == 0) zap(k == KeyEvent.KEYCODE_CHANNEL_UP ? 1 : -1);
+                      return true;
+                  }
                   if (k == KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE || k == KeyEvent.KEYCODE_MEDIA_PLAY || k == KeyEvent.KEYCODE_MEDIA_PAUSE) {
                       if (down && e.getRepeatCount() == 0) { toggle(); show(); }
                       return true;
@@ -432,7 +548,7 @@ jobs:
           function store(k){try{return JSON.parse(localStorage.getItem(k))||[]}catch(e){return []}}
           function play(list,i){
             const x=list[i];
-            try{localStorage.setItem('recent',JSON.stringify([x].concat(store('recent').filter(r=>r.url!=x.url)).slice(0,30)))}catch(e){}
+            if(!x.live)try{localStorage.setItem('recent',JSON.stringify([x].concat(store('recent').filter(r=>r.url!=x.url)).slice(0,30)))}catch(e){}
             const from=Math.max(0,i-50);
             App.play(JSON.stringify(list.slice(from,from+300)),i-from)}
           function videoRow(list,i){return row('▶ '+list[i].title,()=>play(list,i))}
@@ -453,6 +569,82 @@ jobs:
           async function page(url,opt){
             const r=await fetch(url,opt);if(!r.ok)throw new Error('HTTP '+r.status);return r.text()}
           const dom=t=>new DOMParser().parseFromString(t,'text/html');
+          const VIDEO=/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg|mpeg|3gp)$/i,AUDIO=/\.(mp3|m4a|aac|flac|ogg|wav|opus)$/i,PICTURE=/\.(jpg|jpeg|png|gif|webp|bmp)$/i;
+          function picture(title,url){
+            push();const i=el('img');i.src=url;i.style.cssText='grid-column:1/-1;width:100%;aspect-ratio:auto;object-fit:contain;max-height:80vh';
+            $('list').replaceChildren(row('⬅ '+title,()=>back()),i);focusFirst()}
+          const known={},waiting=[];let running=0;
+          function limited(job){return new Promise((ok,no)=>{waiting.push(()=>job().then(ok,no));pump()})}
+          function pump(){while(running<4&&waiting.length){running++;waiting.shift()().then(done,done)}}
+          function done(){running--;pump()}
+          async function hasMedia(url,depth){
+            if(url in known)return known[url];
+            try{
+              const items=entries(url,await limited(()=>within(page(url))));
+              const dirs=items.filter(b=>b.dataset.dir);
+              let yes=items.length>dirs.length||(dirs.length>0&&(depth==0||dirs.length>6));
+              for(let i=0;!yes&&i<dirs.length&&depth>0;i++)yes=await hasMedia(dirs[i].dataset.dir,depth-1);
+              return known[url]=yes;
+            }catch(e){return true}}
+          function prune(items){
+            items.filter(b=>b.dataset.dir).forEach(async b=>{
+              if(await hasMedia(b.dataset.dir,2))return;
+              const had=b==document.activeElement;b.style.display='none';
+              if(had){const n=Array.from($('list').querySelectorAll('button')).filter(x=>x.offsetParent)[0];if(n)n.focus()}})}
+          // live TV
+          const LISTS='https://raw.githubusercontent.com/iptv-org/iptv/master/streams/';
+          const BANGLA=/bangla|bengali|jalsha|aakash aath|sananda|abp ananda|zee 24 ghanta|kolkata|rupashi|ruposhi|sangeet bangla/i;
+          function parseList(text,only){
+            const byName={},out=[];let name=null,skip=false;
+            text.split('\n').forEach(line=>{
+              line=line.trim();
+              if(line.indexOf('#EXTINF')==0){name=line.slice(line.lastIndexOf(',')+1).replace(/\s*[\(\[].*$/,'').trim();skip=/group-title="XXX/i.test(line)}
+              else if(line.indexOf('#EXTVLCOPT')==0)skip=true;
+              else if(line&&line[0]!='#'&&name){
+                if(!skip&&line.indexOf('.m3u8')>0&&(!only||only.test(name))){
+                  if(!byName[name])out.push(byName[name]={name:name,urls:[]});
+                  byName[name].urls.push(line)}
+                name=null}
+            });
+            return out}
+          async function alive(url){
+            try{
+              let t=await within(page(url));
+              if(t.indexOf('#EXTM3U')<0)return false;
+              if(t.indexOf('#EXT-X-STREAM-INF')>=0){
+                const next=t.split('\n').map(x=>x.trim()).filter(x=>x&&x[0]!='#')[0];
+                t=await within(page(new URL(next,url).href))}
+              return t.indexOf('#EXTINF')>=0;
+            }catch(e){return false}}
+          async function tv(file,only){
+            leave();server='tv';const mine_=turn;
+            const tab=(n,f,o)=>el('button',n,'',()=>tv(f,o));
+            $('cats').replaceChildren(tab('🇧🇩 বাংলাদেশ','bd.m3u'),tab('ভারত বাংলা','in.m3u',BANGLA),tab('🇮🇳 ভারত সব','in.m3u'));
+            const info=el('h3','চ্যানেল খোঁজা হচ্ছে...');info.style.gridColumn='1/-1';$('list').replaceChildren(info);
+            let all;
+            try{all=parseList(await page(LISTS+file),only)}catch(e){fail(e);return}
+            if(mine_!=turn)return;
+            const bad=(App.dead?App.dead():'').split('\n'),good=[];let at=0,checked=0;
+            const more=el('button','আরও চ্যানেল খুঁজুন','row',()=>{more.remove();batch()});
+            async function one(c){
+              for(const u of c.urls){
+                if(bad.indexOf(u)>=0)continue;
+                if(mine_!=turn)return;
+                if(await alive(u)){
+                  if(mine_!=turn)return;
+                  const item={title:c.name,url:u,live:1};good.push(item);
+                  const b=el('button','📺 '+c.name,'',()=>play(good,good.indexOf(item)));
+                  b.hidden=c.name.toLowerCase().indexOf($('q').value.toLowerCase())<0;
+                  $('list').insertBefore(b,more.parentNode?more:null);
+                  if(good.length==1&&document.activeElement==document.body)b.focus();
+                  return}
+              }}
+            async function batch(){
+              const part=all.slice(at,at+80);at+=part.length;let i=0;
+              const worker=async()=>{while(i<part.length&&mine_==turn){await one(part[i++]);checked++;info.textContent=good.length+'টা চ্যানেল চালু ('+checked+'/'+all.length+' পরীক্ষা হয়েছে)'}};
+              await Promise.all([1,2,3,4,5,6,7,8].map(worker));
+              if(mine_==turn&&at<all.length)$('list').append(more)}
+            batch()}
           let turn=0;
           const IPS={3:'15.1.4.7',4:'15.1.1.5',5:'15.1.1.15',6:'15.1.2.3',7:'15.1.4.8',8:'15.1.2.2',9:'15.1.2.12',10:'15.1.4.3',11:'15.1.2.6',12:'15.1.2.1',13:'15.1.1.18',15:'15.1.4.12',17:'15.1.3.8'};
           function within(p){return Promise.race([p,new Promise((ok,no)=>setTimeout(()=>no(new Error('timeout')),8000))])}
@@ -470,7 +662,7 @@ jobs:
             const found=(await Promise.all(jobs)).filter(Boolean);
             if(mine_!=turn||server!='folder'||stack.length)return;
             $('list').replaceChildren(el('h3',found.length?found.length+'টা সার্ভার চালু পাওয়া গেছে':'কোনো সার্ভার পাওয়া যায়নি ('+wv()+')'));
-            found.forEach(f=>$('list').append(el('h3',f.name),...f.items));
+            found.forEach(f=>{$('list').append(el('h3',f.name),...f.items);prune(f.items)});
             focusFirst()}
           function allCircle(){
             const jobs=[];
@@ -489,8 +681,9 @@ jobs:
               seen[u.href]=1;
               let name=u.pathname.replace(/\/$/,'').split('/').pop();
               try{name=decodeURIComponent(name)}catch(e){}
-              if(u.pathname.endsWith('/'))items.push(row('📁 '+name,()=>folder(u.href)));
-              else if(/\.(mkv|mp4|avi|m4v|mov|ts|webm|wmv|flv|mpg)$/i.test(name)){vids.push({title:name,url:u.href});items.push(videoRow(vids,vids.length-1))}
+              if(u.pathname.endsWith('/')){const d=row('📁 '+name,()=>folder(u.href));d.dataset.dir=u.href;items.push(d)}
+              else if(VIDEO.test(name)||AUDIO.test(name)){vids.push({title:name,url:u.href});const v=videoRow(vids,vids.length-1);if(AUDIO.test(name))v.textContent='🎵 '+name;items.push(v)}
+              else if(PICTURE.test(name))items.push(row('🖼 '+name,()=>picture(name,u.href)));
             });
             return items}
           async function folder(url){
@@ -499,7 +692,7 @@ jobs:
               const items=entries(url,await page(url));
           const f=el('input');f.placeholder='এই ফোল্ডারে খুঁজুন';
               f.oninput=()=>items.forEach(b=>b.hidden=!b.textContent.toLowerCase().includes(f.value.toLowerCase()));
-              $('list').replaceChildren(el('h3',items.length?'ফোল্ডার':'কিছু পাওয়া যায়নি'),f,...items);
+              $('list').replaceChildren(el('h3',items.length?'ফোল্ডার':'কিছু পাওয়া যায়নি'),f,...items);prune(items);
               focusFirst();
             }catch(e){fail(e)}
           }
@@ -564,8 +757,8 @@ jobs:
             focusFirst()}
           function servers(){
             const b=(n,f)=>el('button',n,'',f);
-            $('top').replaceChildren(b('⬅ Back',()=>back()),b('🏠 হোম',home),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖ Quit',()=>App.quit()))}
-          $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
+            $('top').replaceChildren(b('⬅ Back',()=>back()),b('🏠 হোম',home),b('📺 টিভি',()=>tv('bd.m3u')),b('🕘 চলছিল',recent),b('🗂 সার্ভার',serverMenu),b('✖ Quit',()=>App.quit()))}
+          $('q').onkeydown=e=>{if(e.key=='Enter'){$('q').blur();if(server=='tv'){const w=$('q').value.toLowerCase();$('list').querySelectorAll('button:not(.row)').forEach(b=>b.hidden=b.textContent.toLowerCase().indexOf(w)<0);return}stack=[];if(server=='icc')icc($('q').value);else{if(server!='circle')circle();show('searchTerm='+encodeURIComponent($('q').value),1)}}};
           let wantX=null;
           function rows(){
             const out=[];let top=null;
@@ -597,5 +790,5 @@ jobs:
       - run: gradle assembleDebug
       - uses: actions/upload-artifact@v4
         with:
-          name: circle-vlc-apk
+          name: bdix-server-tv-apk
           path: app/build/outputs/apk/debug/app-debug.apk
